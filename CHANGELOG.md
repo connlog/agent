@@ -6,7 +6,62 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.24.2] — 2026-11-29
+## [1.25.1] — 2026-11-29
+
+The first release since 1.24.1: 1.24.2 and 1.25.0 were never published on
+their own, so this version carries both sections below.
+
+### Security
+
+- **`url` 2.5.9 (RUSTSEC-2026-0592).** In 2.5.8, `Url::origin()` on a URL
+  nested in thousands of `blob:` prefixes overflowed the stack. The agent
+  never calls `origin()` and only parses its own platform URL and that
+  platform's redirects, so it could not be reached; the release's
+  `cargo deny` refuses the advisory all the same, and it stopped 1.24.2.
+
+## [1.25.0] — 2026-11-29 (not released on its own; shipped in 1.25.1)
+
+### Added
+
+- **The extended metrics, once a minute.** Named series beyond the
+  heartbeat's four numbers go to `POST /api/agents/metrics`
+  (`application/vnd.connlog.metrics.v1+json`, docs/roadmap/metrics.md M.1)
+  from a thread and HTTP client of their own, so they never hold up a
+  heartbeat; the heartbeat and its 32-byte frame are unchanged. Names come
+  only from the catalog the platform shares
+  (`packages/agent-protocol/fixtures/metrics-uploads.json`), and every
+  upload stays inside its bounds: 256 series, label values of 1 to 64 bytes,
+  64 KiB. A failed upload is dropped, never queued. Linux only; no new
+  privilege, no new dependency.
+- **Network per interface** (M.3): bytes and errors a second, received and
+  sent, from `/proc/net/dev`. `lo`, `veth*`, `docker*`, `br-*`,
+  `virbr*` and Proxmox VE's per-guest `tap*`, `fwbr*`, `fwpr*` and
+  `fwln*` are left out (its `vmbr*` bridges stay); a host with more than 8
+  interfaces sends its 8 busiest by bytes since boot.
+- **Disks per mount and per device** (M.4): used and total bytes and the
+  share of inodes in use for each mount the disk total counts (at most 6:
+  `/`, then those with the most bytes in use; read on their own thread so a
+  dead network mount cannot stall them), and bytes read and written a
+  second for each whole block device from `/proc/diskstats` (at most 4, the
+  busiest since boot).
+- **Available memory and swap** (M.5): `MemAvailable`, swap used and swap
+  in all, from `/proc/meminfo`.
+- The server's metric toggles hold for them: memory off sends no memory
+  series, disk off no disk series.
+- **At most 61 series a host**: 8 interfaces of 4, 6 mounts of 3, 4 devices
+  of 2 and memory's 3, which the platform stores in 26.0 MB a server-year
+  at 365 days, inside the 30 MB budget (roadmap metrics §4). The
+  platform's catalog holds the same caps.
+
+Before this version is released: the platform must accept the upload (it
+ships with it), and the Privacy Policy's sentence naming what the upload
+carries (interface names, mount paths, unit names; roadmap metrics §5.1)
+must be live.
+
+## [1.24.2] — 2026-11-29 (tagged, never released; shipped in 1.25.1)
+
+Its release stopped at `cargo deny` on RUSTSEC-2026-0592 (see 1.25.1), and a
+tag is never moved, so these fixes first ship in 1.25.1.
 
 ### Fixed
 

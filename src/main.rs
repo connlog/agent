@@ -674,6 +674,10 @@ fn run_agent_with_shutdown_inner(
         Arc::clone(&stop),
     );
 
+    // The extended metrics upload (M.1) starts once the config says which
+    // metrics this server collects; its own thread and HTTP client too.
+    let metrics_upload_target = (endpoint.clone(), token.clone());
+
     let mut client = ApiClient::new(endpoint, token).context("Failed to initialize HTTP client")?;
 
     // Attach the heartbeat delivery telemetry store. Best-effort and isolated:
@@ -780,6 +784,15 @@ fn run_agent_with_shutdown_inner(
     if config.version == 0 {
         warn!("Using fallback config - will retry fetching real config on next heartbeat");
     }
+
+    // Once a minute, never in the way of a heartbeat: a failed upload is
+    // dropped. Linux only; elsewhere this starts nothing.
+    let metrics_upload = features::series::MetricsUploader::start(
+        metrics_upload_target.0,
+        metrics_upload_target.1,
+        Arc::clone(&stop),
+        &config.metrics,
+    );
 
     let mut quick_actions = QuickActionsRegistry::load();
     let mut quick_actions_fingerprint = quick_actions.fingerprint();
@@ -980,6 +993,7 @@ fn run_agent_with_shutdown_inner(
                             client.set_heartbeat_cycle_budget(Duration::from_secs(
                                 config.heartbeat_interval_secs,
                             ));
+                            metrics_upload.set_toggles(&config.metrics);
                             quick_action_polling.sync(&config.quick_actions, &quick_actions);
                         }
                         Err(e) => {

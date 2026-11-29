@@ -1,0 +1,372 @@
+{
+  "description": "The extended metrics upload (docs/roadmap/metrics.md, M.1): POST /api/agents/metrics once a minute, application/vnd.connlog.metrics.v1+json, gzip allowed. The agent writes the `valid` uploads exactly; the platform reads each to `read`, reads the `lenient` ones to `read` with the series it does not store counted in `skipped`, answers 413 to every `tooLarge` and 400 to every `invalid`. Names come only from `catalog`: an upload's other names are skipped, never stored. `max` is how many series of one name an upload may carry; the rest of that name is skipped.",
+  "path": "/api/agents/metrics",
+  "contentType": "application/vnd.connlog.metrics.v1+json",
+  "intervalSecs": 60,
+  "limits": {
+    "maxSeries": 256,
+    "maxLabels": 4,
+    "maxLabelValueBytes": 64,
+    "maxBodyBytes": 65536,
+    "maxNameBytes": 64,
+    "maxAbsValue": 3.4e38
+  },
+  "catalog": [
+    { "name": "net.rx_bytes_per_s", "labels": ["if"], "unit": "bytes/s", "max": 8 },
+    { "name": "net.tx_bytes_per_s", "labels": ["if"], "unit": "bytes/s", "max": 8 },
+    { "name": "net.rx_errors_per_s", "labels": ["if"], "unit": "errors/s", "max": 8 },
+    { "name": "net.tx_errors_per_s", "labels": ["if"], "unit": "errors/s", "max": 8 },
+    { "name": "disk.used_bytes", "labels": ["mount"], "unit": "bytes", "max": 6 },
+    { "name": "disk.total_bytes", "labels": ["mount"], "unit": "bytes", "max": 6 },
+    { "name": "disk.inodes_used_ratio", "labels": ["mount"], "unit": "ratio", "max": 6 },
+    { "name": "disk.read_bytes_per_s", "labels": ["dev"], "unit": "bytes/s", "max": 4 },
+    { "name": "disk.write_bytes_per_s", "labels": ["dev"], "unit": "bytes/s", "max": 4 },
+    { "name": "mem.available_bytes", "labels": [], "unit": "bytes" },
+    { "name": "mem.swap_used_bytes", "labels": [], "unit": "bytes" },
+    { "name": "mem.swap_total_bytes", "labels": [], "unit": "bytes" },
+    { "name": "temp.celsius", "labels": ["sensor"], "unit": "celsius" },
+    { "name": "systemd.failed_units", "labels": [], "unit": "count" },
+    { "name": "systemd.unit_failed", "labels": ["unit"], "unit": "flag", "max": 20 }
+  ],
+  "valid": [
+    {
+      "description": "A host's minute: two interfaces, two mounts, one disk, memory and swap.",
+      "upload": {
+        "at": 1795000000,
+        "series": [
+          { "n": "net.rx_bytes_per_s", "l": { "if": "eth0" }, "v": 123456.5 },
+          { "n": "net.tx_bytes_per_s", "l": { "if": "eth0" }, "v": 65432.25 },
+          { "n": "net.rx_errors_per_s", "l": { "if": "eth0" }, "v": 0 },
+          { "n": "net.tx_errors_per_s", "l": { "if": "eth0" }, "v": 0 },
+          { "n": "net.rx_bytes_per_s", "l": { "if": "wg0" }, "v": 1024 },
+          { "n": "net.tx_bytes_per_s", "l": { "if": "wg0" }, "v": 2048 },
+          { "n": "net.rx_errors_per_s", "l": { "if": "wg0" }, "v": 0 },
+          { "n": "net.tx_errors_per_s", "l": { "if": "wg0" }, "v": 0.016666666666666666 },
+          { "n": "disk.used_bytes", "l": { "mount": "/" }, "v": 21474836480 },
+          { "n": "disk.total_bytes", "l": { "mount": "/" }, "v": 107374182400 },
+          { "n": "disk.inodes_used_ratio", "l": { "mount": "/" }, "v": 0.125 },
+          { "n": "disk.used_bytes", "l": { "mount": "/var" }, "v": 51539607552 },
+          { "n": "disk.total_bytes", "l": { "mount": "/var" }, "v": 214748364800 },
+          { "n": "disk.inodes_used_ratio", "l": { "mount": "/var" }, "v": 0.03 },
+          { "n": "disk.read_bytes_per_s", "l": { "dev": "nvme0n1" }, "v": 409600 },
+          { "n": "disk.write_bytes_per_s", "l": { "dev": "nvme0n1" }, "v": 1228800 },
+          { "n": "mem.available_bytes", "v": 6442450944 },
+          { "n": "mem.swap_used_bytes", "v": 0 },
+          { "n": "mem.swap_total_bytes", "v": 2147483648 }
+        ]
+      },
+      "read": {
+        "at": 1795000000,
+        "series": [
+          { "name": "net.rx_bytes_per_s", "labels": { "if": "eth0" }, "value": 123456.5 },
+          { "name": "net.tx_bytes_per_s", "labels": { "if": "eth0" }, "value": 65432.25 },
+          { "name": "net.rx_errors_per_s", "labels": { "if": "eth0" }, "value": 0 },
+          { "name": "net.tx_errors_per_s", "labels": { "if": "eth0" }, "value": 0 },
+          { "name": "net.rx_bytes_per_s", "labels": { "if": "wg0" }, "value": 1024 },
+          { "name": "net.tx_bytes_per_s", "labels": { "if": "wg0" }, "value": 2048 },
+          { "name": "net.rx_errors_per_s", "labels": { "if": "wg0" }, "value": 0 },
+          {
+            "name": "net.tx_errors_per_s",
+            "labels": { "if": "wg0" },
+            "value": 0.016666666666666666
+          },
+          { "name": "disk.used_bytes", "labels": { "mount": "/" }, "value": 21474836480 },
+          { "name": "disk.total_bytes", "labels": { "mount": "/" }, "value": 107374182400 },
+          { "name": "disk.inodes_used_ratio", "labels": { "mount": "/" }, "value": 0.125 },
+          { "name": "disk.used_bytes", "labels": { "mount": "/var" }, "value": 51539607552 },
+          { "name": "disk.total_bytes", "labels": { "mount": "/var" }, "value": 214748364800 },
+          { "name": "disk.inodes_used_ratio", "labels": { "mount": "/var" }, "value": 0.03 },
+          { "name": "disk.read_bytes_per_s", "labels": { "dev": "nvme0n1" }, "value": 409600 },
+          { "name": "disk.write_bytes_per_s", "labels": { "dev": "nvme0n1" }, "value": 1228800 },
+          { "name": "mem.available_bytes", "labels": {}, "value": 6442450944 },
+          { "name": "mem.swap_used_bytes", "labels": {}, "value": 0 },
+          { "name": "mem.swap_total_bytes", "labels": {}, "value": 2147483648 }
+        ],
+        "skipped": 0
+      }
+    },
+    {
+      "description": "The first minute after a start: gauges only, as no counter has a previous reading yet.",
+      "upload": {
+        "at": 1795000060,
+        "series": [
+          { "n": "disk.used_bytes", "l": { "mount": "/srv/data store" }, "v": 1073741824 },
+          { "n": "disk.total_bytes", "l": { "mount": "/srv/data store" }, "v": 4294967296 },
+          { "n": "mem.available_bytes", "v": 805306368 },
+          { "n": "mem.swap_used_bytes", "v": 0 },
+          { "n": "mem.swap_total_bytes", "v": 0 }
+        ]
+      },
+      "read": {
+        "at": 1795000060,
+        "series": [
+          {
+            "name": "disk.used_bytes",
+            "labels": { "mount": "/srv/data store" },
+            "value": 1073741824
+          },
+          {
+            "name": "disk.total_bytes",
+            "labels": { "mount": "/srv/data store" },
+            "value": 4294967296
+          },
+          { "name": "mem.available_bytes", "labels": {}, "value": 805306368 },
+          { "name": "mem.swap_used_bytes", "labels": {}, "value": 0 },
+          { "name": "mem.swap_total_bytes", "labels": {}, "value": 0 }
+        ],
+        "skipped": 0
+      }
+    },
+    {
+      "description": "Nothing to say this minute: no series at all.",
+      "upload": { "at": 1795000120, "series": [] },
+      "read": { "at": 1795000120, "series": [], "skipped": 0 }
+    }
+  ],
+  "lenient": [
+    {
+      "description": "The design's example: the systemd names are in the catalog before any agent sends them.",
+      "upload": {
+        "at": 1795000000,
+        "series": [
+          { "n": "net.rx_bytes_per_s", "l": { "if": "eth0" }, "v": 123456.0 },
+          { "n": "disk.used_bytes", "l": { "mount": "/var" }, "v": 51539607552 },
+          { "n": "systemd.failed_units", "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "nginx.service" }, "v": 1 }
+        ]
+      },
+      "read": {
+        "at": 1795000000,
+        "series": [
+          { "name": "net.rx_bytes_per_s", "labels": { "if": "eth0" }, "value": 123456 },
+          { "name": "disk.used_bytes", "labels": { "mount": "/var" }, "value": 51539607552 },
+          { "name": "systemd.failed_units", "labels": {}, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "nginx.service" }, "value": 1 }
+        ],
+        "skipped": 0
+      }
+    },
+    {
+      "description": "A name the catalog does not list is skipped, not refused: a newer agent may know more names.",
+      "upload": {
+        "at": 1795000000,
+        "series": [
+          { "n": "gpu.utilisation_ratio", "l": { "gpu": "0" }, "v": 0.5 },
+          { "n": "mem.available_bytes", "v": 1024 }
+        ]
+      },
+      "read": {
+        "at": 1795000000,
+        "series": [{ "name": "mem.available_bytes", "labels": {}, "value": 1024 }],
+        "skipped": 1
+      }
+    },
+    {
+      "description": "A catalog name with labels other than the catalog's is skipped: a missing one, a different one, an extra one.",
+      "upload": {
+        "at": 1795000000,
+        "series": [
+          { "n": "net.rx_bytes_per_s", "v": 1 },
+          { "n": "net.rx_bytes_per_s", "l": { "iface": "eth0" }, "v": 1 },
+          { "n": "disk.used_bytes", "l": { "mount": "/", "dev": "sda1" }, "v": 1 },
+          { "n": "mem.available_bytes", "l": { "node": "0" }, "v": 1 },
+          { "n": "net.tx_bytes_per_s", "l": { "if": "eth0" }, "v": 2 }
+        ]
+      },
+      "read": {
+        "at": 1795000000,
+        "series": [{ "name": "net.tx_bytes_per_s", "labels": { "if": "eth0" }, "value": 2 }],
+        "skipped": 4
+      }
+    },
+    {
+      "description": "The same series twice in one upload: the first is read.",
+      "upload": {
+        "at": 1795000000,
+        "series": [
+          { "n": "disk.used_bytes", "l": { "mount": "/" }, "v": 10 },
+          { "n": "disk.used_bytes", "l": { "mount": "/" }, "v": 20 }
+        ]
+      },
+      "read": {
+        "at": 1795000000,
+        "series": [{ "name": "disk.used_bytes", "labels": { "mount": "/" }, "value": 10 }],
+        "skipped": 1
+      }
+    },
+    {
+      "description": "More of one name than its max: the first ones are read, the rest skipped.",
+      "upload": {
+        "at": 1795000000,
+        "series": [
+          { "n": "systemd.unit_failed", "l": { "unit": "u01.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u02.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u03.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u04.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u05.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u06.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u07.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u08.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u09.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u10.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u11.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u12.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u13.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u14.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u15.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u16.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u17.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u18.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u19.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u20.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "u21.service" }, "v": 1 }
+        ]
+      },
+      "read": {
+        "at": 1795000000,
+        "series": [
+          { "name": "systemd.unit_failed", "labels": { "unit": "u01.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u02.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u03.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u04.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u05.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u06.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u07.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u08.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u09.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u10.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u11.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u12.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u13.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u14.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u15.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u16.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u17.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u18.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u19.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "u20.service" }, "value": 1 }
+        ],
+        "skipped": 1
+      }
+    }
+  ],
+  "tooLarge": [
+    {
+      "description": "A series with five labels.",
+      "upload": {
+        "at": 1795000000,
+        "series": [
+          {
+            "n": "net.rx_bytes_per_s",
+            "l": { "if": "eth0", "a": "1", "b": "2", "c": "3", "d": "4" },
+            "v": 1
+          }
+        ]
+      }
+    },
+    {
+      "description": "A label value of 65 bytes.",
+      "upload": {
+        "at": 1795000000,
+        "series": [
+          {
+            "n": "disk.used_bytes",
+            "l": { "mount": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+            "v": 1
+          }
+        ]
+      }
+    },
+    {
+      "description": "A label value of 63 characters but 65 bytes in UTF-8.",
+      "upload": {
+        "at": 1795000000,
+        "series": [
+          {
+            "n": "disk.used_bytes",
+            "l": { "mount": "/ééaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+            "v": 1
+          }
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    { "description": "Not an object.", "upload": [] },
+    { "description": "No time.", "upload": { "series": [] } },
+    {
+      "description": "A time that is not whole seconds.",
+      "upload": { "at": 1795000000.5, "series": [] }
+    },
+    { "description": "A time before 2001.", "upload": { "at": 0, "series": [] } },
+    { "description": "No series list.", "upload": { "at": 1795000000 } },
+    {
+      "description": "A series that is not an object.",
+      "upload": { "at": 1795000000, "series": [1] }
+    },
+    {
+      "description": "A series without a name.",
+      "upload": { "at": 1795000000, "series": [{ "v": 1 }] }
+    },
+    {
+      "description": "An empty name.",
+      "upload": { "at": 1795000000, "series": [{ "n": "", "v": 1 }] }
+    },
+    {
+      "description": "A name longer than 64 bytes.",
+      "upload": {
+        "at": 1795000000,
+        "series": [
+          { "n": "mem.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "v": 1 }
+        ]
+      }
+    },
+    {
+      "description": "A value that is a string.",
+      "upload": { "at": 1795000000, "series": [{ "n": "mem.available_bytes", "v": "1" }] }
+    },
+    {
+      "description": "No value.",
+      "upload": { "at": 1795000000, "series": [{ "n": "mem.available_bytes", "v": null }] }
+    },
+    {
+      "description": "A value a real cannot hold.",
+      "upload": { "at": 1795000000, "series": [{ "n": "mem.available_bytes", "v": 1e39 }] }
+    },
+    {
+      "description": "Labels that are a list.",
+      "upload": {
+        "at": 1795000000,
+        "series": [{ "n": "net.rx_bytes_per_s", "l": ["eth0"], "v": 1 }]
+      }
+    },
+    {
+      "description": "A label value that is a number.",
+      "upload": {
+        "at": 1795000000,
+        "series": [{ "n": "net.rx_bytes_per_s", "l": { "if": 0 }, "v": 1 }]
+      }
+    },
+    {
+      "description": "An empty label value.",
+      "upload": {
+        "at": 1795000000,
+        "series": [{ "n": "net.rx_bytes_per_s", "l": { "if": "" }, "v": 1 }]
+      }
+    },
+    {
+      "description": "A label value with a control character.",
+      "upload": {
+        "at": 1795000000,
+        "series": [{ "n": "net.rx_bytes_per_s", "l": { "if": "eth0\n" }, "v": 1 }]
+      }
+    },
+    {
+      "description": "A label key that is not lower-case letters, digits and underscores.",
+      "upload": {
+        "at": 1795000000,
+        "series": [{ "n": "net.rx_bytes_per_s", "l": { "If": "eth0" }, "v": 1 }]
+      }
+    }
+  ]
+}

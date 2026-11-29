@@ -63,6 +63,11 @@ src/
                     required for the agent to heartbeat, and each degrades
                     independently without affecting delivery.
     metrics.rs             — MetricsCollector wrapping sysinfo; panic-isolated collect()
+    series/                — The extended metrics, once a minute (Linux only):
+      mod.rs                 catalog, bounds, encoder, the uploader thread
+      net.rs                 per interface, from /proc/net/dev
+      disk.rs                per mount (statvfs) and per device (/proc/diskstats)
+      mem.rs                 available memory and swap, from /proc/meminfo
     quick_actions.rs       — Remote dashboard action registry, execution, polling
     action_cli.rs          — `connlog-agent action ...` CLI surface for quick actions
     heartbeat_telemetry.rs — Bounded persistent heartbeat delivery diagnostics:
@@ -532,6 +537,59 @@ the requested reboot, when flagged), a sample then a new boot is an unclean one
 restart, update or kill, and a run of `heartbeat failing` samples is the host up
 while the platform was unreachable.
 
+## Extended metrics
+
+Named series beyond the heartbeat's four numbers (docs/roadmap/metrics.md,
+M.1 to M.5). The heartbeat, its frame and its route are unchanged.
+
+```
+run_agent_with_shutdown_inner()
+  └─ after the first config: series::MetricsUploader::start   (Linux only)
+       "metrics-upload" thread (own ApiClient)
+         ├─ a first reading of the counters, so the first upload has rates
+         └─ every 60 s, whatever the heartbeat interval:
+              ├─ each source, panic-isolated; one that fails adds nothing
+              │    net    /proc/net/dev: bytes and errors a second per
+              │           interface; lo, veth*, docker*, br-*, virbr* and
+              │           Proxmox's tap*, fwbr*, fwpr*, fwln* left out; the
+              │           8 with the most bytes since boot
+              │    mounts statvfs on the mounts the disk total counts, on a
+              │           DiskReader thread of their own (3 s, then the last
+              │           reading); used, total, inodes in use; at most 6,
+              │           / first, then the most bytes in use
+              │    io     /proc/diskstats: bytes read and written a second,
+              │           whole devices only; the 4 with the most sectors
+              │           since boot
+              │    memory /proc/meminfo: MemAvailable, swap used and total
+              ├─ series::encode: catalog names only, within the bounds
+              └─ POST {control}/api/agents/metrics
+                   application/vnd.connlog.metrics.v1+json, bearer, X-Machine-Id
+```
+
+- **Rates come from the agent.** It sends counters' change a second, from
+  the measured time between readings, so the platform never sees a reset.
+  A counter that went back, or a device with no previous reading, gives no
+  rate that minute.
+- **Bounds, compiled in and the platform's** (`metrics-uploads.json`): 256
+  series, label values of 1 to 64 bytes without control characters, values
+  a Postgres `real` holds, 64 KiB. A series that does not fit is left out,
+  never cut short; the platform answers 413 above them.
+- **At most 61 series a host,** for the 30 MB per server-year storage
+  budget: 8 interfaces of 4, 6 mounts of 3, 4 devices of 2, memory's 3.
+  Each name's `max` in the catalog is the same cap, kept by the platform
+  too, and `features::series` tests that the catalog adds up to no more
+  than 62 (the most whose bucket rows still fit 7 to a page: 26.0 MB
+  measured; 63 cost 30.0 MB).
+- **Names only from the catalog** the platform shares in the same fixture,
+  each with exactly its label.
+- **Dropped, not queued.** A failed upload is not retried: these are
+  trends, and the heartbeat already proves the host is alive. The journal
+  hears once when uploads start working and once when they stop.
+- **The server's toggles hold.** The loop hands the uploader
+  `AgentConfig.metrics` after each config load: memory off reads and sends
+  no `mem.*`, disk off no `disk.*`.
+- **No new privilege.** Every source is readable by the service account.
+
 ## Network map
 
 Opt-in on the host: nothing below runs unless the root-only
@@ -719,6 +777,15 @@ test against.
 See `src/http.rs::encode_heartbeat` and `src/http.rs::tests` for the
 byte-level encoding tests that pin this layout.
 
+The extended metrics are a separate upload, not part of the frame: `POST
+/api/agents/metrics` once a minute, `application/vnd.connlog.metrics.v1+json`
+(`{"at": <unix seconds>, "series": [{"n": name, "l": {label: value}, "v":
+number}]}`, `l` left out when a name has no label), with the bearer token
+and `X-Machine-Id`. Its names, bounds and shapes are
+`packages/agent-protocol/fixtures/metrics-uploads.json`, tested by
+`features::series` here and by `@connlog/agent-protocol` (see "Extended
+metrics" above).
+
 ---
 
 ## Versioning rules
@@ -839,6 +906,10 @@ unbounded time runs on its thread:
   `statvfs`. A heartbeat waits three seconds, then sends the last numbers.
 - **Checks, integrations, the network map and BMC reads** each have a thread;
   the loop only hands them work.
+- **The extended metrics** upload from a thread and HTTP client of their
+  own (`features/series`); the loop only hands them the metric toggles. Its
+  mounts are read on a `DiskReader` thread of their own, so a dead mount
+  costs the upload a moment, never the heartbeat.
 - **A watchdog** catches what is left (`platform/watchdog.rs`). On a systemd
   install the agent asks systemd, in its first message, to restart it if the
   loop gives no sign of life for 20 minutes; every tick of every wait is one.

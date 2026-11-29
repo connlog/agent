@@ -171,7 +171,7 @@ fn cpu_interval_percent(prev: &CpuCounters, curr: &CpuCounters) -> (f64, f64) {
 /// Call `new()` once at startup, then `collect()` on each sample interval.
 pub struct MetricsCollector {
     sys: System,
-    disks: DiskReader,
+    disks: DiskReader<(u64, u64)>,
     /// Cached identity values (never change during process lifetime)
     hostname: String,
     os: String,
@@ -324,7 +324,7 @@ impl MetricsCollector {
 
 /// How long a heartbeat waits for the disks to be read before it goes out
 /// with the numbers of the last read.
-const DISK_WAIT: Duration = Duration::from_secs(3);
+pub(crate) const DISK_WAIT: Duration = Duration::from_secs(3);
 
 /// The host's disk totals, read on a thread of their own.
 ///
@@ -334,20 +334,23 @@ const DISK_WAIT: Duration = Duration::from_secs(3);
 /// healthy host with one dead mount stopped beating and read Down. Now the
 /// heartbeat asks, waits a moment, and otherwise sends what was read last;
 /// while a read is stuck no other is started, so nothing piles up behind it.
-struct DiskReader {
+///
+/// Generic over what is read: the heartbeat's (total, used) in MiB here,
+/// and whatever else has to ask the mounts.
+pub(crate) struct DiskReader<T> {
     ask: mpsc::Sender<()>,
-    answers: mpsc::Receiver<(u64, u64)>,
-    /// (total, used) in MiB, as last read.
-    last: Option<(u64, u64)>,
+    answers: mpsc::Receiver<T>,
+    /// What was last read.
+    last: Option<T>,
     /// A read was asked for and has not answered yet.
     waiting: bool,
     wait: Duration,
 }
 
-impl DiskReader {
+impl DiskReader<(u64, u64)> {
     fn start() -> Self {
         let mut disks: Option<Disks> = None;
-        Self::with(DISK_WAIT, move || {
+        Self::with("disks", DISK_WAIT, move || {
             // Listed on this thread too: listing reads every mount once.
             match disks.as_mut() {
                 Some(disks) => disks.refresh(),
@@ -356,17 +359,26 @@ impl DiskReader {
             disks.as_ref().map_or((0, 0), disk_usage)
         })
     }
+}
 
-    fn with(wait: Duration, mut read: impl FnMut() -> (u64, u64) + Send + 'static) -> Self {
+impl<T: Clone + Default + Send + 'static> DiskReader<T> {
+    /// A reader whose thread, `name`, runs `read` each time it is asked; a
+    /// read that panics answers `T::default()`.
+    pub(crate) fn with(
+        name: &str,
+        wait: Duration,
+        mut read: impl FnMut() -> T + Send + 'static,
+    ) -> Self {
         let (ask, asked) = mpsc::channel::<()>();
         let (answer, answers) = mpsc::channel();
         // A thread that cannot start leaves `ask` with no receiver: every
         // read then answers with nothing, at once.
         let _ = std::thread::Builder::new()
-            .name("disks".into())
+            .name(name.into())
             .spawn(move || {
                 for () in asked {
-                    let usage = panic::catch_unwind(AssertUnwindSafe(&mut read)).unwrap_or((0, 0));
+                    let usage =
+                        panic::catch_unwind(AssertUnwindSafe(&mut read)).unwrap_or_default();
                     if answer.send(usage).is_err() {
                         return;
                     }
@@ -381,9 +393,9 @@ impl DiskReader {
         }
     }
 
-    /// (total, used) in MiB: fresh if the read answers in time, else as last
-    /// read; zeros until one has.
-    fn read(&mut self) -> (u64, u64) {
+    /// Fresh if the read answers in time, else as last read;
+    /// `T::default()` (zeros for the totals) until one has.
+    pub(crate) fn read(&mut self) -> T {
         // An earlier read that was slow may have answered since.
         while let Ok(usage) = self.answers.try_recv() {
             self.last = Some(usage);
@@ -396,7 +408,7 @@ impl DiskReader {
                 self.waiting = false;
             }
         }
-        self.last.unwrap_or((0, 0))
+        self.last.clone().unwrap_or_default()
     }
 }
 
@@ -408,26 +420,11 @@ impl DiskReader {
 /// name, pseudo and virtual filesystems skipped, so the numbers match what
 /// `df -h` shows for actual storage.
 fn disk_usage(disks: &Disks) -> (u64, u64) {
-    use std::collections::HashSet;
     let mut total = 0u64;
     let mut used = 0u64;
-    let mut seen: HashSet<String> = HashSet::new();
 
     let host_root = crate::platform::host_root();
-    for disk in disks.list() {
-        let fs = disk.file_system().to_string_lossy().to_lowercase();
-        let mount = disk.mount_point().to_string_lossy().to_string();
-        if !counts_as_storage(&fs, &mount, host_root.as_deref()) {
-            continue;
-        }
-        // Dedupe by device name (e.g. /dev/nvme0n1p2). Same physical
-        // device mounted at multiple paths = count only once.
-        let name = disk.name().to_string_lossy().to_string();
-        let dedupe_key = if name.is_empty() { mount.clone() } else { name };
-        if !seen.insert(dedupe_key) {
-            continue;
-        }
-
+    for (disk, _) in storage_mounts(disks, host_root.as_deref()) {
         let dt = disk.total_space() / 1024 / 1024;
         let da = disk.available_space() / 1024 / 1024;
         total += dt;
@@ -445,6 +442,53 @@ fn disk_usage(disks: &Disks) -> (u64, u64) {
         }
     } else {
         (total, used)
+    }
+}
+
+/// The mounts the host's disk numbers count, in the order listed, each with
+/// where it is on the host: storage only (`counts_as_storage`), and one
+/// mount per device (e.g. /dev/nvme0n1p2), so the same physical device
+/// mounted at several paths counts once.
+pub(crate) fn storage_mounts<'a>(
+    disks: &'a Disks,
+    host_root: Option<&std::path::Path>,
+) -> Vec<(&'a sysinfo::Disk, String)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut mounts = Vec::new();
+    for disk in disks.list() {
+        let fs = disk.file_system().to_string_lossy().to_lowercase();
+        let mount = disk.mount_point().to_string_lossy().to_string();
+        if !counts_as_storage(&fs, &mount, host_root) {
+            continue;
+        }
+        // Dedupe by device name (e.g. /dev/nvme0n1p2). Same physical
+        // device mounted at multiple paths = count only once.
+        let name = disk.name().to_string_lossy().to_string();
+        let dedupe_key = if name.is_empty() { mount.clone() } else { name };
+        if !seen.insert(dedupe_key) {
+            continue;
+        }
+        let Some(on_host) = on_host_path(&mount, host_root) else {
+            continue;
+        };
+        mounts.push((disk, on_host.into_owned()));
+    }
+    mounts
+}
+
+/// Where `mount` is on the host: itself, or with the host's root mounted
+/// elsewhere (the Docker image, T13.1) the part under it, from `/`; `None`
+/// when it is not under it.
+fn on_host_path<'a>(
+    mount: &'a str,
+    host_root: Option<&std::path::Path>,
+) -> Option<std::borrow::Cow<'a, str>> {
+    match host_root {
+        None => Some(std::borrow::Cow::Borrowed(mount)),
+        Some(root) => std::path::Path::new(mount)
+            .strip_prefix(root)
+            .ok()
+            .map(|rest| std::borrow::Cow::Owned(format!("/{}", rest.to_string_lossy()))),
     }
 }
 
@@ -486,12 +530,8 @@ fn counts_as_storage(fs: &str, mount: &str, host_root: Option<&std::path::Path>)
     ) {
         return false;
     }
-    let on_host = match host_root {
-        None => std::borrow::Cow::Borrowed(mount),
-        Some(root) => match std::path::Path::new(mount).strip_prefix(root) {
-            Ok(rest) => std::borrow::Cow::Owned(format!("/{}", rest.to_string_lossy())),
-            Err(_) => return false,
-        },
+    let Some(on_host) = on_host_path(mount, host_root) else {
+        return false;
     };
     // Snap loop mounts are packaged apps, not user storage, and inflate
     // totals dramatically; docker/overlay/container scratch dirs
@@ -547,7 +587,7 @@ mod tests {
         // The first read answers; the second blocks, as a dead mount does.
         let (release, held) = mpsc::channel::<()>();
         let mut calls = 0;
-        let mut reader = DiskReader::with(Duration::from_millis(100), move || {
+        let mut reader = DiskReader::with("disks", Duration::from_millis(100), move || {
             calls += 1;
             if calls == 2 {
                 let _ = held.recv();
@@ -578,7 +618,7 @@ mod tests {
     #[test]
     fn disk_totals_are_zero_until_a_read_has_answered() {
         let (_never, held) = mpsc::channel::<()>();
-        let mut reader = DiskReader::with(Duration::from_millis(50), move || {
+        let mut reader = DiskReader::with("disks", Duration::from_millis(50), move || {
             let _ = held.recv();
             (1, 1)
         });
