@@ -6,10 +6,18 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.25.1] — 2026-11-29
+## [1.25.2] — 2026-11-29
 
-The first release since 1.24.1: 1.24.2 and 1.25.0 were never published on
-their own, so this version carries both sections below.
+The first release since 1.24.1: 1.24.2, 1.25.0 and 1.25.1 were never
+published on their own, so this version carries every section below.
+
+### Fixed
+
+- **FreeBSD builds again.** The disk metrics imported two names only the
+  Linux sources use, and `clippy -D warnings` refused them on FreeBSD, which
+  stopped 1.25.1's release before its build.
+
+## [1.25.1] — 2026-11-29 (tagged, never released; shipped in 1.25.2)
 
 ### Security
 
