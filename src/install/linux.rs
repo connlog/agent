@@ -1073,6 +1073,8 @@ mod tests {
     // scratch /run/connlog and /etc/connlog, with `systemctl` and
     // `systemd-run` stubbed to record their arguments.
 
+    // The hook is systemd's and runs under /bin/bash: Linux only.
+    #[cfg(target_os = "linux")]
     /// The ExecStopPost script as bash receives it: systemd joins continuation
     /// lines (the backslash becomes a space), skips comment lines inside
     /// them (`#` and `;` alike, which is why the hook has no `case ... ;;`),
@@ -1116,11 +1118,13 @@ mod tests {
         script.replace("$$", "$")
     }
 
+    #[cfg(target_os = "linux")]
     struct HookRun {
         calls: Vec<String>,
         marker_left: bool,
     }
 
+    #[cfg(target_os = "linux")]
     fn run_reboot_hook(conf: Option<&str>, reboot_exit: u8, systemd_run_exit: u8) -> HookRun {
         use std::sync::atomic::{AtomicU32, Ordering};
         static RUN: AtomicU32 = AtomicU32::new(0);
@@ -1174,8 +1178,10 @@ mod tests {
         result
     }
 
+    #[cfg(target_os = "linux")]
     const ALLOWS_REBOOT: &str = "CONNLOG_ALLOW_REMOTE_REBOOT=\"true\"\n";
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn reboot_hook_reboots_only_when_the_host_allows_it() {
         for conf in [
@@ -1197,6 +1203,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn reboot_hook_refuses_unless_the_host_allows_it() {
         for conf in [
@@ -1224,6 +1231,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn reboot_hook_falls_back_then_brings_the_agent_back() {
         let run = run_reboot_hook(Some(ALLOWS_REBOOT), 1, 0);

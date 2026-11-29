@@ -6,6 +6,24 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.24.2] — 2026-11-29
+
+### Fixed
+
+- **FreeBSD (OPNsense, pfSense): the host has a machine id.** The agent reads
+  `kern.hostuuid` and sends it hashed as `X-Machine-Id`, as it does
+  `/etc/machine-id` on Linux, so a token copied to another firewall is
+  noticed there too. An all-zero UUID reads as none.
+- **FreeBSD: `X-Boot-Id` where the kernel has `kern.boot_id`.** Never derived
+  from `kern.boottime`, which moves when the clock is stepped and would
+  report a reboot on every NTP correction; without it, reboots are judged by
+  uptime as before.
+- **The test suite passes on FreeBSD 14.** The netlink dump test and the
+  systemd reboot-hook tests (which run `/bin/bash`) are Linux only; the boot
+  id test expects the header exactly when the host can read one. A FreeBSD
+  14.3 VM job runs clippy and the tests on every pull request that touches
+  the agent.
+
 ## [1.24.1] — 2026-11-10
 
 ### Changed

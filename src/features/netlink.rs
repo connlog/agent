@@ -197,6 +197,8 @@ pub mod tests {
         }));
     }
 
+    // Netlink is Linux's; elsewhere `dump` answers None by design.
+    #[cfg(target_os = "linux")]
     #[test]
     fn this_host_answers_a_dump_without_privilege() {
         // RTM_GETLINK: every host has at least its loopback.

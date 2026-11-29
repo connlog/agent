@@ -1,0 +1,63 @@
+name: FreeBSD
+
+# FreeBSD 14 (OPNsense, pfSense), roadmap W.1: clippy and the tests in a
+# FreeBSD VM, the FreeBSD-only tests against a real VLAN and ARP entry, then
+# the package built without a signing key (it never ships), installed, and its
+# service refusing to start without settings.
+#
+# It runs here, in the public connlog/agent, because GitHub-hosted minutes
+# are free for a public repository and connlog/platform has none left
+# (2026-10-30). This repository is a generated mirror, so the check runs on a
+# `freebsd/**` branch pushed beside `canary` (never merged, deleted after) or
+# by hand from the Actions tab. The release workflow does not wait for it:
+# FreeBSD comes back to the release once this is green (W.2).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['freebsd/**']
+
+permissions: {}
+
+jobs:
+  freebsd:
+    name: FreeBSD 14
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: clippy, tests and the package in FreeBSD 14
+        uses: vmactions/freebsd-vm@c46abacb49f09938ca4e1702d15d836285d694cc # v1.5.9
+        with:
+          release: '14.3'
+          copyback: false
+          prepare: |
+            pkg install -y curl
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy
+          run: |
+            set -e
+            . "$HOME/.cargo/env"
+            # What the identity code reads on this kernel (kern.boot_id may not exist).
+            sysctl kern.hostuuid || true
+            sysctl -x kern.boot_id || echo "no kern.boot_id"
+            cargo clippy --all-targets -- -D warnings
+            cargo test --all-targets
+            parent=$(route -n get default | awk '/interface:/ { print $2 }')
+            ifconfig vlan0 create vlan 20 vlandev "$parent" inet 10.99.20.1/24 up
+            arp -s 10.99.20.7 02:00:00:00:00:07
+            cargo test --all-targets -- --ignored freebsd_
+            CONNLOG_ALLOW_UNSIGNED_BUILD=1 cargo build --release
+            reported=$(target/release/connlog-agent --version | awk '{print $NF}')
+            sh packaging/freebsd/build-pkg.sh target/release/connlog-agent "$reported" pkgout
+            pkg add pkgout/connlog-agent-*.pkg
+            pw usershow connlog
+            test "$(stat -f %Lp /usr/local/etc/connlog)" = 750
+            sysrc -f /etc/rc.conf.d/connlog_agent connlog_agent_enable=YES
+            # No token: the service stops at the missing settings, which is the point checked.
+            if service connlog_agent start 2>err.log; then
+              echo "started without settings"; exit 1
+            fi
+            grep -q "agent.conf is missing" err.log

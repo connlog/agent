@@ -397,11 +397,19 @@ fn heartbeat_sends_boot_id_and_remote_reboot_setting() {
     let client = ApiClient::new(base, "test-token".into()).expect("ApiClient::new");
     client.send_heartbeat(&make_payload(), None).expect("ok");
     let req = recv_request(&rx);
-    let boot_id = req.header("X-Boot-Id").expect("X-Boot-Id on Linux");
-    assert_eq!(
-        crate::identity::parse_boot_id(boot_id).as_deref(),
-        Some(boot_id)
-    );
+    // Always readable on Linux; on FreeBSD only where the kernel has
+    // `kern.boot_id`, and then it goes out the same way.
+    match crate::identity::boot_id() {
+        Some(expected) => {
+            let boot_id = req.header("X-Boot-Id").expect("X-Boot-Id when readable");
+            assert_eq!(boot_id, expected);
+            assert_eq!(
+                crate::identity::parse_boot_id(boot_id).as_deref(),
+                Some(boot_id)
+            );
+        }
+        None => assert_eq!(req.header("X-Boot-Id"), None),
+    }
     assert_eq!(req.header("X-Remote-Reboot"), None);
 
     for (allowed, sent) in [(true, "allowed"), (false, "disabled")] {
