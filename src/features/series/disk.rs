@@ -19,9 +19,12 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use super::{
-    label_fits, rate, Series, Source, Toggles, DISK_INODES_USED, DISK_READ_BYTES, DISK_TOTAL,
-    DISK_USED, DISK_WRITE_BYTES, MAX_DEVICES, MAX_MOUNTS,
+    label_fits, rate, Series, DISK_INODES_USED, DISK_READ_BYTES, DISK_TOTAL, DISK_USED,
+    DISK_WRITE_BYTES, MAX_DEVICES, MAX_MOUNTS,
 };
+// Only the Linux sources implement them; elsewhere they would be unused.
+#[cfg(target_os = "linux")]
+use super::{Source, Toggles};
 
 /// `/proc/diskstats` counts 512-byte sectors on every device.
 const SECTOR_BYTES: f64 = 512.0;
