@@ -121,6 +121,26 @@ pub struct Config {
     )]
     pub share_postmortem: bool,
 
+    /// Root's hold on automatic updates. Off by default: the agent installs
+    /// each new signed release the platform offers.
+    ///
+    /// Set CONNLOG_HOLD_UPDATES=true in /etc/connlog/agent.conf (or run
+    /// `connlog-agent config set hold-updates=on`) and the running agent
+    /// downloads and stages nothing: it stays on its version, security fixes
+    /// included, until root runs `connlog-agent update`. The file is
+    /// root-only, so neither the platform nor the running agent can lift or
+    /// set the hold.
+    #[arg(
+        long = "hold-updates",
+        env = "CONNLOG_HOLD_UPDATES",
+        default_value_t = false,
+        action = clap::ArgAction::Set,
+        value_parser = clap::builder::BoolishValueParser::new(),
+        global = true,
+        hide = true
+    )]
+    pub hold_updates: bool,
+
     /// With `install`: write CONNLOG_ALLOW_REMOTE_REBOOT=true, so the
     /// dashboard may reboot this host.
     #[arg(
@@ -817,6 +837,7 @@ impl fmt::Debug for Config {
             .field("bmc_insecure_tls", &self.bmc_insecure_tls)
             .field("allow_remote_reboot", &self.allow_remote_reboot)
             .field("share_postmortem", &self.share_postmortem)
+            .field("hold_updates", &self.hold_updates)
             .field("enable_remote_reboot", &self.enable_remote_reboot)
             .field("disable_remote_reboot", &self.disable_remote_reboot)
             .field("network_map", &self.network_map)
@@ -1143,6 +1164,23 @@ mod tests {
             cfg.command,
             Some(AgentCommand::RefreshService { restart: true })
         );
+    }
+
+    #[test]
+    fn updates_are_held_only_when_set_to_true() {
+        assert!(!Config::parse_from(["connlog-agent"]).hold_updates);
+        for (value, held) in [
+            ("false", false),
+            ("off", false),
+            ("true", true),
+            ("on", true),
+        ] {
+            let cfg = Config::parse_from(["connlog-agent", "--hold-updates", value]);
+            assert_eq!(cfg.hold_updates, held, "{value}");
+        }
+        // Strict, like every switch that changes what root allows: a typo
+        // stops the agent at startup instead of reading as "on".
+        assert!(Config::try_parse_from(["connlog-agent", "--hold-updates", "maybe"]).is_err());
     }
 
     #[test]

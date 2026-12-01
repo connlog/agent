@@ -12,6 +12,7 @@ pub mod action_cli;
 pub mod bmc;
 pub mod checks;
 pub mod connections;
+pub mod crash_record;
 pub mod discovery;
 pub mod flight_recorder;
 pub mod heartbeat_telemetry;

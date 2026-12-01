@@ -6,6 +6,38 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.27.0] — 2026-12-02
+
+### Added
+
+- **The last words carry what the machine kept of its end.** With
+  `CONNLOG_SHARE_POSTMORTEM=true` (unchanged: off by default), the root step
+  that collects the previous boot's last warnings after an unclean stop now
+  also reads the kernel's crash record: pstore (`/sys/fs/pstore`, and
+  `/var/lib/systemd/pstore` where systemd-pstore moved it), only records
+  written when the flight recorder stopped, at most the 3 KB around the
+  first sign of trouble. A host with a store and no record says so (`none
+  saved`): the kernel did not see its own end, which points at power or a
+  hard reset. A hardware watchdog that reports it reset the machine
+  (`/sys/class/watchdog/*/bootstatus`) is named too. Read only: nothing in
+  pstore is removed. Same redaction, same 8 KB, same
+  `POST /api/agents/postmortem` (`text/plain`); the platform reads the new
+  sections (`packages/agent-protocol/fixtures/last-words.json`) and shows
+  older consoles' text as before. Hosts without a persistent journal now
+  send last words when they have a crash record store.
+
+## [1.26.0] — 2026-12-01
+
+### Added
+
+- **Root can hold the agent on its version.** `sudo connlog-agent config set
+  hold-updates=on` (`CONNLOG_HOLD_UPDATES=true` in agent.conf) and the agent
+  installs no release by itself: it downloads and stages nothing, and logs
+  each offer as held. `sudo connlog-agent update` moves it, through the same
+  signature and anti-rollback checks. Off by default. A held agent misses
+  security fixes until someone updates it; the setting is for hosts whose
+  owner must approve every change. The platform cannot set or lift it.
+
 ## [1.25.2] — 2026-11-29
 
 The first release since 1.24.1: 1.24.2, 1.25.0 and 1.25.1 were never

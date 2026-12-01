@@ -564,6 +564,7 @@ fn main() -> Result<()> {
     // firewall's package (T13.5d).
     let packaging = platform::Packaging::current();
     let allow_remote_reboot = config.remote_reboot_allowed() && packaging.manages_itself();
+    let hold_updates = config.hold_updates;
     // Resolve BMC config here (where the parsed Config is in scope). None ->
     // the poller stays inert.
     let bmc_config = features::bmc::BmcConfig::from_config(&config);
@@ -587,6 +588,7 @@ fn main() -> Result<()> {
         endpoint,
         expose_system_info,
         allow_remote_reboot,
+        hold_updates,
         host_settings,
         network_map,
         config.checks_enabled(),
@@ -603,6 +605,7 @@ fn run_agent_with_shutdown_inner(
     endpoint: String,
     expose_system_info: bool,
     allow_remote_reboot: bool,
+    hold_updates: bool,
     host_settings: http::HostSettings,
     network_map: features::network_map::NetworkMapSettings,
     checks_enabled: bool,
@@ -943,6 +946,14 @@ fn run_agent_with_shutdown_inner(
                     let applied = if !packaging.manages_itself() {
                         // A new image or package is the update: nothing
                         // outside the agent would verify and swap the binary.
+                        Ok(false)
+                    } else if update::offer_is_held(hold_updates, update_info) {
+                        // Root's choice in agent.conf: nothing is downloaded.
+                        info!(
+                            "UPDATE HELD: v{} is offered, and CONNLOG_HOLD_UPDATES is on in agent.conf. \
+                             Run `sudo connlog-agent update` to install it.",
+                            update_info.latest_version
+                        );
                         Ok(false)
                     } else {
                         update::try_apply_update(update_info)

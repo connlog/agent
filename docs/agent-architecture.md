@@ -285,6 +285,16 @@ root-side step within the last day (so a rejected build is not downloaded
 again on every heartbeat). The platform's `force_update` flag is logged and
 changes nothing.
 
+**Root's hold (1.26.0).** With `CONNLOG_HOLD_UPDATES=true` in the root-only
+agent.conf (`config set hold-updates=on`), the heartbeat loop does not call
+`try_apply_update` at all (`update::offer_is_held`): nothing is downloaded or
+staged, and the offer is logged as held. The hold only skips; it changes no
+check on an update that is applied. `sudo connlog-agent update` is how a held
+agent moves, through the same signature and anti-rollback checks. The
+platform and the running agent cannot set or lift it. The root-side
+`apply-staged-update` does not read the hold: anything it installs is a
+signed, strictly newer release whether or not the agent meant to stage it.
+
 The caller (`run_agent_with_shutdown_inner`) exits cleanly on `Ok(true)`.
 The systemd service is configured with `Restart=on-failure`, so a clean exit
 (code 0) does NOT restart the agent. Instead, `ExecStopPost` runs as root and
@@ -515,6 +525,10 @@ ExecStartPre=-+ connlog-agent collect-postmortem     (root, before every start; 
   ├─ read flight.ring: only a plain file of exactly 92,224 bytes, O_NOFOLLOW
   ├─ previous boot's last record is not a stop → it ended unclean; else exit 0
   ├─ journalctl -b -1 -p warning -n 60; journalctl -b -1 -k -p err -n 30  (5 s deadline each)
+  ├─ crash record (crash_record.rs): pstore backend name; dmesg* under /sys/fs/pstore and
+  │    /var/lib/systemd/pstore written since the ring's last record (−120 s), plain files only
+  │    (O_NOFOLLOW), 256 KB read each, the 3 KB around the first sign of trouble; or `none saved`;
+  │    /sys/class/watchdog/*/bootstatus with WDIOF_CARDRESET. Read only.
   ├─ redact: bearer values, agent_ tokens, password/secret/token/apikey values; printable only; last 8 KB
   └─ write postmortem.txt: dir fd (O_DIRECTORY|O_NOFOLLOW) → openat(tmp, O_EXCL|O_NOFOLLOW, 0600)
        → fchown to the directory's owner → fsync → renameat over the name
@@ -526,8 +540,9 @@ owns, which is why it trusts nothing there: a service account that planted a
 huge or linked ring gets nothing read; one that planted a link at the output
 name has the link replaced, not followed (pinned by
 `postmortem::tests::a_planted_link_is_replaced_never_followed`). What it can
-still do is make root run `journalctl` for the previous boot, which is what
-the operator opted into. Redaction is best-effort pattern matching: the
+still do is make root run `journalctl` for the previous boot and, with a
+ring it wrote itself, read crash records older than that boot: kernel log
+text either way, which is what the operator opted into. Redaction is best-effort pattern matching: the
 opt-in is the control, and it is off by default for that reason.
 
 `diagnostics history` (`history.rs`) reads it back and names what happened
@@ -833,6 +848,8 @@ In rough priority order:
 1. **Auto-update chain** — an agent that cannot update is frozen forever at
    its current version. Every change that touches `src/update/` or the
    `ExecStopPost` script must preserve all updater safety invariants above.
+   The one deliberate freeze is root's own (`CONNLOG_HOLD_UPDATES`): off by
+   default, and never something the platform can set.
 2. **Heartbeat reliability** — the agent must keep beating even when metric
    collection panics, config fetches fail, or the platform returns transient
    errors. The fallback paths (zero metrics, safe config, exponential backoff)

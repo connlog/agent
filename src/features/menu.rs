@@ -96,6 +96,7 @@ const SHOWN: &[&str] = &[
     "hostname",
     "remote-reboot",
     "postmortem",
+    "hold-updates",
     "discovery",
     "network-site",
     "network-map-ports",

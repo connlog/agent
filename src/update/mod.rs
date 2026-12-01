@@ -38,6 +38,14 @@ pub fn has_signing_key() -> bool {
     SIGNING_PUBLIC_KEY_HEX != PLACEHOLDER_KEY && SIGNING_PUBLIC_KEY_HEX.len() == 64
 }
 
+/// Whether root's hold (`CONNLOG_HOLD_UPDATES=true` in agent.conf) keeps the
+/// running agent from taking this offer. A held agent downloads and stages
+/// nothing; `connlog-agent update`, run by root, is how it moves. The hold
+/// only ever skips an update: it loosens no check on one that is applied.
+pub fn offer_is_held(hold_updates: bool, update: &UpdateInfo) -> bool {
+    hold_updates && update.available
+}
+
 /// Attempt to apply a verified update from the platform heartbeat response.
 ///
 /// Every path through here needs a compiled-in signing key, a matching
@@ -1157,6 +1165,23 @@ fn hex_decode(hex: &str) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Root's hold skips an offered update and nothing else: with the hold
+    /// off, or nothing on offer, the usual path decides.
+    #[test]
+    fn a_held_agent_takes_no_offered_update() {
+        let offer = |available| UpdateInfo {
+            available,
+            latest_version: "99.0.0".into(),
+            download_url: Some("https://connlog.com/a".into()),
+            signature_url: Some("https://connlog.com/a.sig".into()),
+            sha256: Some("00".repeat(32)),
+            force_update: true,
+        };
+        assert!(offer_is_held(true, &offer(true)));
+        assert!(!offer_is_held(false, &offer(true)));
+        assert!(!offer_is_held(true, &offer(false)));
+    }
 
     #[test]
     fn test_is_version_upgrade() {

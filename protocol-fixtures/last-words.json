@@ -1,0 +1,75 @@
+[
+  {
+    "description": "a kernel panic the kernel saved to its crash record store",
+    "text": "2026-11-12T03:13:58+0100 db-1 kernel: EXT4-fs warning (device sda1): quota file is stale\n\n-- crash record --\nstore: efi_pstore\nPanic#1 Part1\n<6>[  812.101] sysrq: Trigger a crash\n<0>[  812.102] Kernel panic - not syncing: sysrq triggered crash\n<4>[  812.103] CPU: 2 PID: 911 Comm: bash Not tainted 6.8.0\n<4>[  812.104] Call Trace:\n",
+    "crashRecord": "saved",
+    "store": "efi_pstore",
+    "signs": [
+      {
+        "kind": "kernel_panic",
+        "line": "Kernel panic - not syncing: sysrq triggered crash",
+        "at": null
+      }
+    ]
+  },
+  {
+    "description": "a store that held no record: the kernel did not see its own end",
+    "text": "2026-11-12T03:10:02+0100 pve-1 systemd[1]: Failed to start apt-daily.service\n\n-- crash record --\nstore: efi_pstore\nnone saved\n",
+    "crashRecord": "none_saved",
+    "store": "efi_pstore",
+    "signs": []
+  },
+  {
+    "description": "a hardware watchdog that reset the machine, on a host with no store",
+    "text": "2026-11-12T03:10:02+0100 edge-1 kernel: watchdog: BUG: soft lockup - CPU#3 stuck for 26s! [kworker/3:1:212]\n\n-- watchdog --\nwatchdog0: reset the machine (bootstatus 0x20)\n",
+    "crashRecord": null,
+    "store": null,
+    "signs": [
+      {
+        "kind": "lockup",
+        "line": "watchdog: BUG: soft lockup - CPU#3 stuck for 26s! [kworker/3:1:212]",
+        "at": 1794449402
+      },
+      {
+        "kind": "watchdog_reset",
+        "line": "watchdog0: reset the machine (bootstatus 0x20)",
+        "at": null
+      }
+    ]
+  },
+  {
+    "description": "last words from an agent before 1.27: journal lines only",
+    "text": "2026-11-12T03:13:40+0100 db-1 kernel: Out of memory: Killed process 4121 (postgres) total-vm:8123456kB\n2026-11-12T03:13:41+0100 db-1 kernel: mce: [Hardware Error]: Machine check events logged\n-- kernel --\n2026-11-12T03:13:50+0100 db-1 kernel: mce: [Hardware Error]: CPU 1: Machine Check Exception: 5 Bank 4: b200000000070f0f\n2026-11-12T03:13:51+0100 db-1 kernel: blk_update_request: I/O error, dev sda, sector 123456\n",
+    "crashRecord": null,
+    "store": null,
+    "signs": [
+      {
+        "kind": "out_of_memory",
+        "line": "Out of memory: Killed process 4121 (postgres) total-vm:8123456kB",
+        "at": 1794449620
+      },
+      {
+        "kind": "hardware_error",
+        "line": "mce: [Hardware Error]: Machine check events logged",
+        "at": 1794449621
+      },
+      {
+        "kind": "machine_check",
+        "line": "mce: [Hardware Error]: CPU 1: Machine Check Exception: 5 Bank 4: b200000000070f0f",
+        "at": 1794449630
+      },
+      {
+        "kind": "disk_error",
+        "line": "blk_update_request: I/O error, dev sda, sector 123456",
+        "at": 1794449631
+      }
+    ]
+  },
+  {
+    "description": "nothing to read",
+    "text": "",
+    "crashRecord": null,
+    "store": null,
+    "signs": []
+  }
+]

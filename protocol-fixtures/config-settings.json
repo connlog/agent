@@ -6,6 +6,12 @@
     { "name": "remote-reboot", "key": "CONNLOG_ALLOW_REMOTE_REBOOT", "kind": "switch" },
     { "name": "postmortem", "key": "CONNLOG_SHARE_POSTMORTEM", "kind": "switch" },
     {
+      "name": "hold-updates",
+      "key": "CONNLOG_HOLD_UPDATES",
+      "kind": "switch",
+      "since": "1.26.0"
+    },
+    {
       "name": "discovery",
       "key": "CONNLOG_DISCOVERY",
       "kind": "level",

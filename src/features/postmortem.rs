@@ -6,9 +6,10 @@
 //! (`ExecStartPre=-+`, so a failure never stops the agent from starting). It
 //! does something only when the flight recorder says the previous boot ended
 //! without a clean stop; then it takes the last warnings of that boot's
-//! journal and kernel log, redacts what looks like a secret, keeps the last
-//! 8 KB, and leaves them in the state directory for the agent to send with
-//! the outage's history.
+//! journal and kernel log and what the machine kept of its end (the kernel's
+//! crash record, a watchdog that fired: `crash_record.rs`), redacts what
+//! looks like a secret, keeps the last 8 KB, and leaves them in the state
+//! directory for the agent to send with the outage's history.
 //!
 //! This runs as root over a directory the service account owns, so it trusts
 //! nothing there: the ring is read only when it has exactly the ring's size
@@ -245,8 +246,14 @@ pub fn run_collect(enabled: bool) -> anyhow::Result<()> {
         text.push_str("\n-- kernel --\n");
         text.push_str(&kernel);
     }
+    // What the machine kept itself: the kernel's crash record, or that its
+    // store held none, and a watchdog that fired. Last, so the cut to 8 KB
+    // never takes it.
+    let stopped_at = records.last().map(|s| s.record.time).unwrap_or(0);
+    text.push_str(&crate::features::crash_record::gather(stopped_at));
     if text.trim().is_empty() {
-        // No persistent journal for the previous boot: nothing to say.
+        // No persistent journal for the previous boot, no crash record
+        // store: nothing to say.
         return Ok(());
     }
     let body = format!("boot:{previous:08x}\n{}", redact(&text));

@@ -81,6 +81,14 @@ pub const SETTINGS: &[Setting] = &[
         sends: "After a crash, power cut or hard reset: the previous boot's last journal and kernel warnings, secrets masked, at most 8 KB, with the outage report. Needs a persistent journal.",
     },
     Setting {
+        name: "hold-updates",
+        key: "CONNLOG_HOLD_UPDATES",
+        kind: Kind::Switch { strict: true },
+        title: "Hold updates",
+        about: "Stay on this version until someone runs `connlog-agent update`",
+        sends: "Nothing more is sent. The agent stops installing new releases by itself, security fixes included: run `sudo connlog-agent update` to move it.",
+    },
+    Setting {
         name: "discovery",
         key: CONF_DISCOVERY,
         kind: Kind::Level,
