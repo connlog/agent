@@ -37,6 +37,7 @@ mod mem;
 mod net;
 mod temp;
 mod units;
+mod zfs;
 
 pub const CONTENT_TYPE: &str = "application/vnd.connlog.metrics.v1+json";
 pub const METRICS_PATH: &str = "/api/agents/metrics";
@@ -97,8 +98,9 @@ pub const TEMP_CELSIUS: Name = name("temp.celsius", Some("sensor"), None);
 pub const SYSTEMD_FAILED_UNITS: Name = name("systemd.failed_units", None, None);
 pub const SYSTEMD_UNIT_FAILED: Name =
     name("systemd.unit_failed", Some("unit"), Some(units::MAX_UNITS));
+pub const ZFS_POOL_HEALTH: Name = name("zfs.pool_health", Some("pool"), Some(zfs::MAX_POOLS));
 
-/// Every name this agent sends: the platform's whole first catalog.
+/// Every name this agent sends: the platform's whole catalog.
 pub const CATALOG: &[Name] = &[
     NET_RX_BYTES,
     NET_TX_BYTES,
@@ -115,6 +117,7 @@ pub const CATALOG: &[Name] = &[
     TEMP_CELSIUS,
     SYSTEMD_FAILED_UNITS,
     SYSTEMD_UNIT_FAILED,
+    ZFS_POOL_HEALTH,
 ];
 
 // What the catalog may hold, checked as the agent compiles: names within
@@ -298,6 +301,7 @@ fn sources() -> Vec<Box<dyn Source>> {
         Box::new(mem::Memory),
         Box::new(temp::Temperatures),
         Box::new(units::FailedUnits::default()),
+        Box::new(zfs::Pools),
     ]
 }
 
@@ -606,7 +610,7 @@ mod tests {
     const BUDGET_SERIES: usize = 74;
 
     #[test]
-    fn a_host_sends_at_most_68_series_while_nothing_is_failed() {
+    fn a_host_sends_at_most_72_series_while_nothing_is_failed() {
         // A failed unit's flag is there only while the unit is failed (and a
         // few minutes after): what a host carries day in, day out is the rest.
         let most: usize = CATALOG
@@ -620,7 +624,7 @@ mod tests {
                 }
             })
             .sum();
-        assert_eq!(most, 8 * 4 + 6 * 3 + 4 * 2 + 3 + 6 + 1);
+        assert_eq!(most, 8 * 4 + 6 * 3 + 4 * 2 + 3 + 6 + 1 + 4);
         assert!(most <= BUDGET_SERIES, "{most} series break the budget");
     }
 

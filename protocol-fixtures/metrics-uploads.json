@@ -26,7 +26,8 @@
     { "name": "mem.swap_total_bytes", "labels": [], "unit": "bytes" },
     { "name": "temp.celsius", "labels": ["sensor"], "unit": "celsius" },
     { "name": "systemd.failed_units", "labels": [], "unit": "count" },
-    { "name": "systemd.unit_failed", "labels": ["unit"], "unit": "flag", "max": 20 }
+    { "name": "systemd.unit_failed", "labels": ["unit"], "unit": "flag", "max": 20 },
+    { "name": "zfs.pool_health", "labels": ["pool"], "unit": "state", "max": 4 }
   ],
   "valid": [
     {
@@ -150,6 +151,26 @@
           },
           { "name": "systemd.unit_failed", "labels": { "unit": "logrotate.service" }, "value": 1 },
           { "name": "systemd.unit_failed", "labels": { "unit": "nginx.service" }, "value": 0 }
+        ],
+        "skipped": 0
+      }
+    },
+    {
+      "description": "ZFS pool health (agent 1.31): 0 ONLINE, 1 DEGRADED, 2 anything worse; the worst pool first.",
+      "upload": {
+        "at": 1795000240,
+        "series": [
+          { "n": "zfs.pool_health", "l": { "pool": "backup" }, "v": 2 },
+          { "n": "zfs.pool_health", "l": { "pool": "tank" }, "v": 1 },
+          { "n": "zfs.pool_health", "l": { "pool": "rpool" }, "v": 0 }
+        ]
+      },
+      "read": {
+        "at": 1795000240,
+        "series": [
+          { "name": "zfs.pool_health", "labels": { "pool": "backup" }, "value": 2 },
+          { "name": "zfs.pool_health", "labels": { "pool": "tank" }, "value": 1 },
+          { "name": "zfs.pool_health", "labels": { "pool": "rpool" }, "value": 0 }
         ],
         "skipped": 0
       }

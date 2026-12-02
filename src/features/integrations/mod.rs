@@ -18,6 +18,7 @@ pub mod https;
 pub mod opnsense;
 pub mod pinning;
 pub mod proxmox;
+pub mod proxmox_local;
 pub mod snmp;
 pub mod switch;
 pub mod values;

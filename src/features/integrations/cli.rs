@@ -9,8 +9,8 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 
 use super::{
-    https, load_all, opnsense, parse_snmp_url, pinning, proxmox, read_one, snmp, switch,
-    valid_name, valid_url, Access, Integration, Kind, State, DIR,
+    https, load_all, opnsense, parse_snmp_url, pinning, proxmox, proxmox_local, read_one, snmp,
+    switch, valid_name, valid_url, Access, Integration, Kind, State, DIR,
 };
 use crate::config::IntegrationCommand;
 
@@ -26,6 +26,8 @@ pub fn run(command: IntegrationCommand, collector: bool) -> Result<()> {
             name,
             kind,
             url,
+            local,
+            dry_run,
             token_id,
             snmp_version,
             user,
@@ -42,6 +44,13 @@ pub fn run(command: IntegrationCommand, collector: bool) -> Result<()> {
                 "opnsense" => Kind::Opnsense,
                 _ => Kind::Proxmox,
             };
+            if local {
+                if kind != Kind::Proxmox {
+                    bail!("--local is for Proxmox VE, on the node itself");
+                }
+                return add_local(name, dry_run, collector);
+            }
+            let url = url.context("--url: the address is needed")?;
             let access = match kind {
                 Kind::Snmp => snmp_access(&url, snmp_version.as_deref(), user, &auth, no_privacy)?,
                 _ => https_access(
@@ -139,6 +148,53 @@ fn snmp_access(
         port,
         security,
     })
+}
+
+/// On a Proxmox VE node: the user and token made here, the node's own
+/// certificate pinned, then tested and saved as any other.
+fn add_local(name: String, dry_run: bool, collector: bool) -> Result<()> {
+    let pveum = proxmox_local::Installed::find()
+        .context("Proxmox VE is not on this host: pveum was not found. From another host, pass --url and --token-id")?;
+    let node = proxmox_local::node_name()?;
+    if dry_run {
+        println!("On node {node}, this would run:");
+        for line in proxmox_local::plan(&node) {
+            println!("  {line}");
+        }
+        println!(
+            "then read {} with that token and save it to {DIR}/{name}.conf. Nothing was run.",
+            proxmox_local::URL
+        );
+        return Ok(());
+    }
+    // Over the loopback, to the node this runs on: the certificate it
+    // presents is its own, with no network in between to stand in for it.
+    let fingerprint = https::presented_fingerprint(&format!("{}/", proxmox_local::URL))
+        .with_context(|| {
+            format!(
+                "The node's API did not answer at {}: is pveproxy running? Nothing was made.",
+                proxmox_local::URL
+            )
+        })?;
+    let token_secret = proxmox_local::create(&pveum, &node)?;
+    let integration = Integration {
+        name,
+        kind: Kind::Proxmox,
+        access: Access::Https {
+            url: proxmox_local::URL.to_string(),
+            token_id: proxmox_local::token_id(&node),
+            token_secret,
+            fingerprint: Some(fingerprint),
+        },
+    };
+    let saved = add(integration, collector);
+    if saved.is_err() {
+        // Not saved, so nothing would ever use the token: it goes again.
+        if let Err(e) = proxmox_local::delete(&pveum, &proxmox_local::token_name(&node)) {
+            eprintln!("Could not remove the token again: {e:#}");
+        }
+    }
+    saved
 }
 
 fn add(integration: Integration, collector: bool) -> Result<()> {
@@ -325,7 +381,25 @@ fn remove(name: &str) -> Result<()> {
         bail!("No integration named {name}");
     }
     let path = Path::new(DIR).join(format!("{name}.conf"));
+    // Read before the file goes: a token `--local` made is taken away with it.
+    let token = load_all(Path::new(DIR))
+        .into_iter()
+        .find(|i| i.name == name)
+        .and_then(|i| match i.access {
+            Access::Https { url, token_id, .. } if url == proxmox_local::URL => {
+                proxmox_local::made_here(&token_id).map(str::to_string)
+            }
+            _ => None,
+        });
     std::fs::remove_file(&path).with_context(|| format!("No integration named {name}"))?;
+    if let (Some(token), Some(pveum)) = (token, proxmox_local::Installed::find()) {
+        if let Err(e) = proxmox_local::delete(&pveum, &token) {
+            eprintln!(
+                "Could not remove its Proxmox token ({e:#}). Remove {}!{token} under Datacenter → Permissions → API Tokens.",
+                proxmox_local::USER
+            );
+        }
+    }
     println!("Removed {name}. ConnLog forgets what it read on the collector's next report.");
     Ok(())
 }

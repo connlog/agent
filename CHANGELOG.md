@@ -6,6 +6,36 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.32.0] — 2026-12-02
+
+### Added
+
+- **`integration add <name> --local`: Proxmox VE set up in one command, on
+  the node.** Run by root, it makes the read-only user `connlog@pve` (role
+  `PVEAuditor` on `/`) if it is missing and an API token for this node
+  (`connlog@pve!node-<node>`) with `pveum`, pins the certificate the node
+  presents on the loopback, reads `https://127.0.0.1:8006` once and saves
+  the integration. The secret goes from `pveum` straight into the
+  root-and-agent-only file; it is never printed. If the first read fails,
+  the token is removed again and nothing is saved. `--dry-run` prints the
+  commands and runs none. The agent's service never runs `pveum`, and no
+  guest, storage or network setting is touched. Users and tokens belong to
+  the cluster, so each node's token carries its node's name.
+- **`integration remove` takes a `--local` token away again,** and the user
+  with it once no node's token is left. A token made by hand is left alone.
+
+## [1.31.0] — 2026-12-02
+
+### Added
+
+- **ZFS pool health (`zfs.pool_health`).** Each imported pool's state, once
+  a minute with the other series: 0 `ONLINE`, 1 `DEGRADED`, 2 anything worse
+  (`FAULTED`, `UNAVAIL`, `SUSPENDED`, `REMOVED`, `OFFLINE`). Read from
+  `/proc/spl/kstat/zfs/<pool>/state` (OpenZFS 0.8 and later) as the
+  unprivileged service account; `zpool` is never run. At most 4 pools, the
+  worst first; a host without ZFS sends nothing. Off with the server's disk
+  metric. The console lists the pools on the server's Metrics tab.
+
 ## [1.30.0] — 2026-12-02
 
 ### Added
