@@ -15,6 +15,7 @@ pub mod connections;
 pub mod crash_record;
 pub mod discovery;
 pub mod flight_recorder;
+pub mod found;
 pub mod heartbeat_telemetry;
 pub mod integrations;
 pub mod menu;

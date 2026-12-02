@@ -35,6 +35,8 @@ use crate::heartbeat::MetricsConfig;
 mod disk;
 mod mem;
 mod net;
+mod temp;
+mod units;
 
 pub const CONTENT_TYPE: &str = "application/vnd.connlog.metrics.v1+json";
 pub const METRICS_PATH: &str = "/api/agents/metrics";
@@ -90,9 +92,13 @@ pub const DISK_WRITE_BYTES: Name = name("disk.write_bytes_per_s", Some("dev"), S
 pub const MEM_AVAILABLE: Name = name("mem.available_bytes", None, None);
 pub const MEM_SWAP_USED: Name = name("mem.swap_used_bytes", None, None);
 pub const MEM_SWAP_TOTAL: Name = name("mem.swap_total_bytes", None, None);
+/// The platform sets no cap for it; the collector sends `temp::MAX_SENSORS`.
+pub const TEMP_CELSIUS: Name = name("temp.celsius", Some("sensor"), None);
+pub const SYSTEMD_FAILED_UNITS: Name = name("systemd.failed_units", None, None);
+pub const SYSTEMD_UNIT_FAILED: Name =
+    name("systemd.unit_failed", Some("unit"), Some(units::MAX_UNITS));
 
-/// Every name this agent sends. The platform's catalog lists more (M.6,
-/// M.7); an agent sends only what it collects.
+/// Every name this agent sends: the platform's whole first catalog.
 pub const CATALOG: &[Name] = &[
     NET_RX_BYTES,
     NET_TX_BYTES,
@@ -106,6 +112,9 @@ pub const CATALOG: &[Name] = &[
     MEM_AVAILABLE,
     MEM_SWAP_USED,
     MEM_SWAP_TOTAL,
+    TEMP_CELSIUS,
+    SYSTEMD_FAILED_UNITS,
+    SYSTEMD_UNIT_FAILED,
 ];
 
 // What the catalog may hold, checked as the agent compiles: names within
@@ -287,6 +296,8 @@ fn sources() -> Vec<Box<dyn Source>> {
         Box::new(disk::Mounts::default()),
         Box::new(disk::DiskIo::new()),
         Box::new(mem::Memory),
+        Box::new(temp::Temperatures),
+        Box::new(units::FailedUnits::default()),
     ]
 }
 
@@ -588,15 +599,28 @@ mod tests {
         assert_eq!(written.last().unwrap()["l"]["if"], "eth7");
     }
 
-    /// The most series one host may send for its bucket rows to stay inside
-    /// 30 MB a server-year: 62 fit seven rows to a page, 26.0 MB measured;
-    /// 63 fit six, 30.0 MB (`tools:metric-storage`, docs/roadmap/metrics.md §4).
-    const BUDGET_SERIES: usize = 62;
+    /// The most series one host sends while nothing is wrong, for its bucket
+    /// rows to stay at 30 MB a server-year: 63 to 74 series fit six rows to a
+    /// page, 30.0 MB measured (`tools:metric-storage`, docs/roadmap/metrics.md
+    /// §4); from about 86 it is 35 MB.
+    const BUDGET_SERIES: usize = 74;
 
     #[test]
-    fn a_host_sends_at_most_61_series_inside_the_storage_budget() {
-        let most: usize = CATALOG.iter().map(|n| n.max.unwrap_or(1)).sum();
-        assert_eq!(most, 8 * 4 + 6 * 3 + 4 * 2 + 3);
+    fn a_host_sends_at_most_68_series_while_nothing_is_failed() {
+        // A failed unit's flag is there only while the unit is failed (and a
+        // few minutes after): what a host carries day in, day out is the rest.
+        let most: usize = CATALOG
+            .iter()
+            .filter(|n| **n != SYSTEMD_UNIT_FAILED)
+            .map(|n| {
+                if *n == TEMP_CELSIUS {
+                    temp::MAX_SENSORS
+                } else {
+                    n.max.unwrap_or(1)
+                }
+            })
+            .sum();
+        assert_eq!(most, 8 * 4 + 6 * 3 + 4 * 2 + 3 + 6 + 1);
         assert!(most <= BUDGET_SERIES, "{most} series break the budget");
     }
 
@@ -617,8 +641,19 @@ mod tests {
         assert!(body.len() <= MAX_BODY_BYTES);
         let written = decode(&body)["series"].as_array().unwrap().len();
         assert!(written <= MAX_SERIES);
-        let most: usize = CATALOG.iter().map(|n| n.max.unwrap_or(1)).sum();
-        assert_eq!(written, most);
+        // A name with a cap is held to it; temperatures, which the platform
+        // does not cap, fill what is left of the upload and no more.
+        assert_eq!(written, MAX_SERIES);
+        let named = |name: Name| {
+            decode(&body)["series"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|s| s["n"] == name.name)
+                .count()
+        };
+        assert_eq!(named(NET_RX_BYTES), MAX_INTERFACES);
+        assert_eq!(named(MEM_AVAILABLE), 1);
 
         // Over the byte bound, series go from the end until it fits.
         let body = encode_within(1_795_000_000, &many, 2048);

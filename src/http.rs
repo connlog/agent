@@ -90,6 +90,25 @@ pub enum ApiError {
     Other(anyhow::Error),
 }
 
+impl ApiError {
+    /// Whether the platform could not be reached, as against reached and
+    /// answering no. A refused token (401), a disabled server (423), a
+    /// removed one (410), a rate limit (429) and any other 4xx are answers:
+    /// the network and the platform are fine. Only a transport failure or a
+    /// 5xx is the platform being out of reach, which is what the flight
+    /// recorder's "host up, but ConnLog could not be reached" means.
+    pub fn is_unreachable(&self) -> bool {
+        match self {
+            ApiError::Other(_) => true,
+            ApiError::HttpError { status, .. } => *status >= 500,
+            ApiError::Unauthorized
+            | ApiError::Decommissioned
+            | ApiError::Disabled
+            | ApiError::RateLimited { .. } => false,
+        }
+    }
+}
+
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -199,6 +218,9 @@ pub struct ApiClient {
     collector_enabled: Option<bool>,
     /// `X-Packaging`; `None` until the daemon says.
     packaging: Option<crate::platform::Packaging>,
+    /// What the host runs that an integration could read (`X-Found`);
+    /// `None` until the daemon says, and in a container, which cannot see.
+    found: Option<crate::features::found::Found>,
     /// What the host runs (`X-Os-*`, agent 1.23); `None` until the daemon
     /// says, so a diagnostic command or a test sends none of it.
     os: Option<OsReporting>,
@@ -281,6 +303,20 @@ fn error_body_excerpt(response: reqwest::blocking::Response) -> String {
     crate::features::heartbeat_telemetry::sanitize_detail(&String::from_utf8_lossy(&buf))
 }
 
+/// Upper bound on any other answer the platform gives (a heartbeat response,
+/// an endpoint assignment, the actions to run). The largest is a few
+/// kilobytes; the cap is there so nothing that answers in the platform's
+/// place can make the agent hold what it sends in memory without limit.
+pub(crate) const MAX_RESPONSE_BODY_BYTES: u64 = 1024 * 1024;
+
+/// A success body as JSON, read up to `MAX_RESPONSE_BODY_BYTES`.
+fn read_json_bounded<T: serde::de::DeserializeOwned>(
+    response: reqwest::blocking::Response,
+) -> anyhow::Result<T> {
+    let text = read_body_bounded(response, MAX_RESPONSE_BODY_BYTES)?;
+    serde_json::from_str(&text).context("Response body is not the JSON expected")
+}
+
 /// Read a success body up to `max` bytes as text.
 fn read_body_bounded(response: reqwest::blocking::Response, max: u64) -> anyhow::Result<String> {
     let mut buf = Vec::new();
@@ -321,6 +357,7 @@ impl ApiClient {
             checks_enabled: None,
             collector_enabled: None,
             packaging: None,
+            found: None,
             os: None,
             reboot_report: Mutex::new(None),
             heartbeat_url: Mutex::new(heartbeat_url),
@@ -358,6 +395,12 @@ impl ApiClient {
     /// Whether this host is a collector, said on every heartbeat (`X-Collector`).
     pub fn set_collector_enabled(&mut self, enabled: bool) {
         self.collector_enabled = Some(enabled);
+    }
+
+    /// What the host runs that an integration could read, said on every
+    /// heartbeat (`X-Found`).
+    pub fn set_found(&mut self, found: crate::features::found::Found) {
+        self.found = Some(found);
     }
 
     /// How this agent is installed and updated, said on every heartbeat
@@ -629,6 +672,14 @@ impl ApiClient {
             );
         }
 
+        if let Some(found) = &self.found {
+            headers.insert(
+                crate::features::found::FOUND_HEADER,
+                HeaderValue::from_str(&found.header_value())
+                    .context("Failed to create found header")?,
+            );
+        }
+
         if let Some(os) = &self.os {
             if let Some(release) = os.current() {
                 // Sanitized when read: every value is a valid header.
@@ -798,7 +849,7 @@ impl ApiClient {
             });
         }
 
-        let heartbeat_response: HeartbeatResponse = match response.json() {
+        let heartbeat_response: HeartbeatResponse = match read_json_bounded(response) {
             Ok(parsed) => parsed,
             Err(err) => {
                 // Platform accepted the heartbeat (2xx) but the body did not
@@ -813,7 +864,7 @@ impl ApiClient {
                     .http_status(status.as_u16())
                     .duration(elapsed)
                     .category(ErrorCategory::SerializationError)
-                    .detail(&error_chain_string(&err)),
+                    .detail(&format!("{err:#}")),
                 );
                 log::warn!(
                     target: HB_LOG_TARGET,
@@ -822,7 +873,7 @@ impl ApiClient {
                     elapsed.as_millis()
                 );
                 return Err(ApiError::Other(
-                    anyhow::Error::new(err).context("Failed to parse heartbeat response"),
+                    err.context("Failed to parse heartbeat response"),
                 ));
             }
         };
@@ -927,9 +978,7 @@ impl ApiClient {
 
         let status = response.status();
         if !status.is_success() {
-            let error_text = response
-                .text()
-                .unwrap_or_else(|_| "Unknown error".to_string());
+            let error_text = error_body_excerpt(response);
             anyhow::bail!(
                 "Endpoint assignment fetch failed with status {}: {}",
                 status,
@@ -937,8 +986,7 @@ impl ApiClient {
             );
         }
 
-        let response_text = response
-            .text()
+        let response_text = read_body_bounded(response, MAX_RESPONSE_BODY_BYTES)
             .context("Failed to read endpoint assignment response body")?;
 
         #[derive(serde::Deserialize)]
@@ -1112,9 +1160,7 @@ impl ApiClient {
         if !response.status().is_success() {
             return Err(ApiError::HttpError {
                 status: response.status().as_u16(),
-                message: response
-                    .text()
-                    .unwrap_or_else(|_| "Unknown error".to_string()),
+                message: error_body_excerpt(response),
             });
         }
 
@@ -1140,9 +1186,7 @@ impl ApiClient {
         if !response.status().is_success() {
             return Err(ApiError::HttpError {
                 status: response.status().as_u16(),
-                message: response
-                    .text()
-                    .unwrap_or_else(|_| "Unknown error".to_string()),
+                message: error_body_excerpt(response),
             });
         }
         Ok(())
@@ -1185,15 +1229,12 @@ impl ApiClient {
         if !status.is_success() {
             return Err(ApiError::HttpError {
                 status: status.as_u16(),
-                message: response
-                    .text()
-                    .unwrap_or_else(|_| "Unknown error".to_string()),
+                message: error_body_excerpt(response),
             });
         }
 
-        let poll_response: QuickActionPollResponse = response
-            .json()
-            .context("Failed to parse quick action poll response")?;
+        let poll_response: QuickActionPollResponse =
+            read_json_bounded(response).context("Failed to parse quick action poll response")?;
 
         Ok(poll_response.quick_actions)
     }
@@ -1409,6 +1450,30 @@ pub(crate) fn encode_heartbeat(payload: &HeartbeatPayload) -> [u8; 32] {
 mod tests {
     use super::*;
     use crate::heartbeat::{HeartbeatPayload, Metrics};
+
+    #[test]
+    fn a_refusal_is_an_answer_and_only_silence_is_unreachable() {
+        for answered in [
+            ApiError::Unauthorized,
+            ApiError::Decommissioned,
+            ApiError::Disabled,
+            ApiError::RateLimited {
+                retry_after_secs: None,
+            },
+            ApiError::HttpError {
+                status: 404,
+                message: String::new(),
+            },
+        ] {
+            assert!(!answered.is_unreachable(), "{answered}");
+        }
+        assert!(ApiError::Other(anyhow::anyhow!("connection refused")).is_unreachable());
+        assert!(ApiError::HttpError {
+            status: 502,
+            message: String::new()
+        }
+        .is_unreachable());
+    }
 
     /// REGRESSION: a careless `.timeout(Duration::from_secs(60))` would let a
     /// hung connection block the heartbeat loop for a full minute, which then
@@ -2052,6 +2117,12 @@ mod shared_fixtures {
             }
             .header_value()
         }
+        fn found(read: &Value) -> String {
+            crate::features::found::Found {
+                proxmox: read["proxmox"].as_bool().unwrap(),
+            }
+            .header_value()
+        }
         const PACKAGINGS: [&str; 3] = {
             let all = crate::platform::Packaging::ALL;
             [all[0].as_str(), all[1].as_str(), all[2].as_str()]
@@ -2094,6 +2165,7 @@ mod shared_fixtures {
                 Sent::Parsed(crate::features::remote_reboot::sanitize_message),
             ),
             (super::PACKAGING_HEADER, Sent::OneOf(&PACKAGINGS)),
+            (crate::features::found::FOUND_HEADER, Sent::Encoded(found)),
             (
                 super::OS_ID_HEADER,
                 Sent::Parsed(crate::platform::os_release::sanitize_id),

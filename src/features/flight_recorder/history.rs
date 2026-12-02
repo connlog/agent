@@ -69,6 +69,7 @@ pub enum EventKind {
     AgentUpdated,
     AgentRestarted,
     AgentKilled,
+    Suspended,
     PlatformUnreachable,
 }
 
@@ -81,6 +82,7 @@ impl EventKind {
             EventKind::AgentUpdated => "agent_updated",
             EventKind::AgentRestarted => "agent_restarted",
             EventKind::AgentKilled => "agent_killed",
+            EventKind::Suspended => "suspended",
             EventKind::PlatformUnreachable => "platform_unreachable",
         }
     }
@@ -95,6 +97,9 @@ impl EventKind {
             EventKind::AgentUpdated => "Agent updated itself",
             EventKind::AgentRestarted => "Agent service restarted",
             EventKind::AgentKilled => "Agent stopped without a clean stop; the host stayed up",
+            EventKind::Suspended => {
+                "Nothing ran on the host: suspended, a paused virtual machine, or stalled"
+            }
             EventKind::PlatformUnreachable => "Host up, but ConnLog could not be reached",
         }
     }
@@ -120,6 +125,18 @@ fn same_boot(earlier: &Record, later: &Record) -> bool {
     uptime >= later.time.saturating_sub(earlier.time)
 }
 
+/// `SUSPENDED_GAP_SECS` on the platform: the recorder writes a record a
+/// minute, so two samples of one boot this far apart, with no stop or start
+/// between them, mean nothing on the host ran in between.
+pub const SUSPENDED_GAP_SECS: u64 = 300;
+
+fn suspended_between(a: &Record, b: &Record) -> bool {
+    b.kind == Kind::Sample
+        && a.kind != Kind::Stop
+        && b.time.saturating_sub(a.time) >= SUSPENDED_GAP_SECS
+        && same_boot(a, b)
+}
+
 pub fn classify(records: &[Stored]) -> Vec<Event> {
     let mut events = Vec::new();
     let mut unreachable_since: Option<(u64, usize)> = None;
@@ -138,6 +155,15 @@ pub fn classify(records: &[Stored]) -> Vec<Event> {
             };
             events.push(Event {
                 kind,
+                from: a.time,
+                to: b.time,
+                before_index: i,
+            });
+        }
+
+        if suspended_between(a, b) {
+            events.push(Event {
+                kind: EventKind::Suspended,
                 from: a.time,
                 to: b.time,
                 before_index: i,

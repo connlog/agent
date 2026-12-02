@@ -87,6 +87,17 @@ pub fn try_apply_update(update: &UpdateInfo) -> Result<bool> {
         }
     };
 
+    // The platform serves both files itself. A URL anywhere else is not one
+    // it hands out, and following it would let whoever answers for the
+    // platform point every agent at a host of their choosing: the signature
+    // would still refuse the file, but not before it was fetched.
+    for (url, what) in [
+        (download_url, "update binary"),
+        (signature_url, "update signature"),
+    ] {
+        require_platform_host(url, what, cfg!(debug_assertions))?;
+    }
+
     let expected_sha256 = match &update.sha256 {
         Some(hash) => hash,
         None => {
@@ -308,14 +319,26 @@ fn download_binary(client: &reqwest::blocking::Client, url: &str) -> Result<Vec<
     Ok(data)
 }
 
+/// An update URL from the platform must be on the platform: HTTPS, a trusted
+/// ConnLog domain (or one root added with `CONNLOG_ALLOWED_ENDPOINT_DOMAINS`),
+/// never a private or local address. The same rule an assigned heartbeat
+/// endpoint is held to. A debug build (`dev_mode`) takes any host, for a
+/// platform on localhost.
+fn require_platform_host(url: &str, what: &str, dev_mode: bool) -> Result<()> {
+    crate::endpoint_assignment::validate_assigned_endpoint(url, dev_mode)
+        .map(|_| ())
+        .map_err(|err| anyhow::anyhow!("Refusing to fetch the {what} from {url}: {err}"))
+}
+
 /// Download the Ed25519 signature file (must be exactly 64 bytes).
 fn download_signature(client: &reqwest::blocking::Client, url: &str) -> Result<Vec<u8>> {
     require_https(url, "update signature")?;
 
-    let sig = get_with_transient_retries(client, url, "update signature")?
-        .bytes()
-        .context("Failed to read signature body")?
-        .to_vec();
+    // A signature is 64 bytes: read one more at most, to tell a longer body.
+    let response = get_with_transient_retries(client, url, "update signature")?;
+    let mut sig = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(response, 65), &mut sig)
+        .context("Failed to read signature body")?;
 
     if sig.len() != 64 {
         anyhow::bail!(
@@ -877,15 +900,22 @@ struct GitHubAsset {
 fn fetch_github_release_if_newer(
     client: &reqwest::blocking::Client,
 ) -> Result<Option<(String, GitHubRelease)>> {
-    let release: GitHubRelease = client
+    let release = client
         .get(GITHUB_RELEASE_URL)
         .header("Accept", "application/vnd.github+json")
         .send()
         .context("Failed to fetch latest release from GitHub")?
         .error_for_status()
-        .context("GitHub API returned an error")?
-        .json()
-        .context("Failed to parse GitHub release JSON")?;
+        .context("GitHub API returned an error")?;
+    // A release with every asset is tens of kilobytes.
+    let mut body = Vec::new();
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(release, crate::http::MAX_RESPONSE_BODY_BYTES),
+        &mut body,
+    )
+    .context("Failed to read GitHub release JSON")?;
+    let release: GitHubRelease =
+        serde_json::from_slice(&body).context("Failed to parse GitHub release JSON")?;
 
     if release.draft || release.prerelease {
         return Ok(None);
@@ -1404,5 +1434,33 @@ mod tests {
         write_note(&note, "version=1.2.4\n").unwrap();
         assert_eq!(fs::read_to_string(&note).unwrap(), "version=1.2.4\n");
         let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn an_update_url_must_be_on_the_platform() {
+        for ok in [
+            "https://connlog.com/api/agents/updates/x86_64/binary",
+            "https://canary.connlog.com/api/agents/updates/x86_64/signature",
+        ] {
+            assert!(
+                require_platform_host(ok, "update binary", false).is_ok(),
+                "{ok}"
+            );
+        }
+        for refused in [
+            "http://connlog.com/api/agents/updates/x86_64/binary",
+            "https://example.com/connlog-agent",
+            "https://connlog.com.example.net/binary",
+            "https://10.0.0.5/binary",
+            "https://169.254.169.254/latest/meta-data",
+            "https://localhost/binary",
+            "not a url",
+        ] {
+            let err = require_platform_host(refused, "update binary", false).unwrap_err();
+            assert!(err.to_string().contains("Refusing to fetch"), "{refused}");
+        }
+        // A debug build may be pointed at a platform on localhost.
+        assert!(
+            require_platform_host("http://127.0.0.1:3100/binary", "update binary", true).is_ok()
+        );
     }
 }

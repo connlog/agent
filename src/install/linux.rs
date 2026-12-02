@@ -48,6 +48,24 @@ RuntimeDirectoryMode=0700
 StateDirectory=connlog
 StateDirectoryMode=0700
 
+# ── Staying alive when the host is out of memory ────────
+# The minutes in which a host runs out of memory are the ones its owner most
+# wants reported, and the ones in which an unprotected agent goes quiet: its
+# pages are reclaimed and every step waits on a disk that is thrashing, or
+# the OOM killer takes it.
+#   MemoryMin      this much of the agent's memory is never reclaimed, so it
+#                  keeps running from RAM (cgroup v2; ignored on v1). The
+#                  agent uses well under it, so nothing is taken from the host
+#                  beyond what the agent already holds.
+#   OOMScoreAdjust the OOM killer takes nearly anything else first.
+#   MemoryMax      the other side of the bargain: the agent and the actions
+#                  it runs can never be what exhausts the host.
+#   OOMPolicy      an action killed at that cap does not stop the agent.
+MemoryMin=64M
+OOMScoreAdjust=-900
+MemoryMax=512M
+OOMPolicy=continue
+
 # ── Security hardening ──────────────────────────────────
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -325,22 +343,41 @@ pub fn uninstall() -> Result<()> {
 }
 
 pub fn status() -> Result<()> {
-    let output = system_command("systemctl")
-        .args(["status", "connlog-agent"])
+    use super::status::{read_heartbeat, render, service_of, Service, Status};
+
+    let show = system_command("systemctl")
+        .args([
+            "show",
+            "connlog-agent",
+            "--property=LoadState,ActiveState,NRestarts,ActiveEnterTimestampMonotonic",
+        ])
         .output()
-        .context("Failed to check service status")?;
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
+    let uptime_secs = std::fs::read_to_string("/proc/uptime")
+        .ok()
+        .and_then(|text| text.split_whitespace().next()?.parse::<f64>().ok())
+        .map(|secs| secs as u64);
+    let service = service_of(&show, uptime_secs);
+    let installed = service != Service::NotInstalled;
+    let summary = Status {
+        version: env!("CARGO_PKG_VERSION"),
+        heartbeat: read_heartbeat(std::time::SystemTime::now()),
+        unit_current: installed_service_matches_embedded_path(Path::new(SYSTEMD_SERVICE_PATH))
+            .unwrap_or(false),
+        service,
+    };
+    print!("{}", render(&summary));
 
-    println!("{}", String::from_utf8_lossy(&output.stdout));
-
-    if !output.status.success() {
-        println!("\nService is not running or not installed.");
-        println!("\nTo install:");
-        println!("  sudo connlog-agent install --token <your-token>");
+    // systemd's own account follows, for whoever wants the process tree and
+    // the last log lines.
+    if installed {
+        let output = system_command("systemctl")
+            .args(["status", "connlog-agent", "--no-pager"])
+            .output()
+            .context("Failed to check service status")?;
+        println!("\n{}", String::from_utf8_lossy(&output.stdout).trim_end());
     }
-
-    println!();
-    print_service_diagnostics()?;
-
     Ok(())
 }
 
@@ -1420,6 +1457,24 @@ mod tests {
                 SYSTEMD_SERVICE.contains(flag),
                 "systemd hardening flag missing: {}",
                 flag
+            );
+        }
+    }
+
+    /// A host out of memory is when the agent is needed most: its memory is
+    /// kept from reclaim, the OOM killer passes it by, and in return it is
+    /// capped so it can never be the cause.
+    #[test]
+    fn systemd_unit_keeps_the_agent_running_when_the_host_is_out_of_memory() {
+        for line in [
+            "MemoryMin=64M",
+            "OOMScoreAdjust=-900",
+            "MemoryMax=512M",
+            "OOMPolicy=continue",
+        ] {
+            assert!(
+                SYSTEMD_SERVICE.lines().any(|l| l == line),
+                "missing from the unit: {line}"
             );
         }
     }

@@ -314,11 +314,11 @@ pub trait CheckHost {
 }
 
 /// Whether a check may go to `address` at all, and from this host: never
-/// loopback, unspecified or multicast; a private address only at passive.
+/// loopback, unspecified, multicast or a cloud's metadata address; a private
+/// address only at passive.
 fn allowed(address: IpAddr, allow_private: bool) -> bool {
-    let never = address.is_loopback() || address.is_unspecified() || address.is_multicast();
-    let broadcast = matches!(address, IpAddr::V4(v4) if v4.is_broadcast());
-    !(never || broadcast) && (allow_private || !reachability::is_private(&address))
+    !reachability::is_never_probed(&address)
+        && (allow_private || !reachability::is_private(&address))
 }
 
 /// A target as an address: itself, or what its name resolves to.

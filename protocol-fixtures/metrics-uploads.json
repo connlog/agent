@@ -121,6 +121,38 @@
       "description": "Nothing to say this minute: no series at all.",
       "upload": { "at": 1795000120, "series": [] },
       "read": { "at": 1795000120, "series": [], "skipped": 0 }
+    },
+    {
+      "description": "Temperatures and failed units (agent 1.28): three sensors, two units failed, one that has just recovered sent as 0.",
+      "upload": {
+        "at": 1795000180,
+        "series": [
+          { "n": "temp.celsius", "l": { "sensor": "coretemp Package id 0" }, "v": 54 },
+          { "n": "temp.celsius", "l": { "sensor": "nvme Composite" }, "v": 38.85 },
+          { "n": "temp.celsius", "l": { "sensor": "nvme Composite #2" }, "v": 41 },
+          { "n": "systemd.failed_units", "v": 2 },
+          { "n": "systemd.unit_failed", "l": { "unit": "backup@nightly.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "logrotate.service" }, "v": 1 },
+          { "n": "systemd.unit_failed", "l": { "unit": "nginx.service" }, "v": 0 }
+        ]
+      },
+      "read": {
+        "at": 1795000180,
+        "series": [
+          { "name": "temp.celsius", "labels": { "sensor": "coretemp Package id 0" }, "value": 54 },
+          { "name": "temp.celsius", "labels": { "sensor": "nvme Composite" }, "value": 38.85 },
+          { "name": "temp.celsius", "labels": { "sensor": "nvme Composite #2" }, "value": 41 },
+          { "name": "systemd.failed_units", "labels": {}, "value": 2 },
+          {
+            "name": "systemd.unit_failed",
+            "labels": { "unit": "backup@nightly.service" },
+            "value": 1
+          },
+          { "name": "systemd.unit_failed", "labels": { "unit": "logrotate.service" }, "value": 1 },
+          { "name": "systemd.unit_failed", "labels": { "unit": "nginx.service" }, "value": 0 }
+        ],
+        "skipped": 0
+      }
     }
   ],
   "lenient": [

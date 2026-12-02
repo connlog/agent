@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use clap::Parser;
 use log::{debug, error, info, warn};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -332,7 +331,7 @@ fn main() -> Result<()> {
         return features::menu::run();
     }
 
-    let config = Config::parse();
+    let config = Config::parse_args();
 
     // Handle --emit-service (used by ExecStopPost during self-update on Linux)
     if config.emit_service {
@@ -701,6 +700,10 @@ fn run_agent_with_shutdown_inner(
     client.set_collector_enabled(collector_enabled);
     let packaging = platform::Packaging::current();
     client.set_packaging(packaging);
+    // A container sees its own filesystem, not the host's: it says nothing.
+    if packaging != platform::Packaging::Docker {
+        client.set_found(features::found::Found::detect());
+    }
     client.report_os(expose_system_info);
     // Set up; from here it is shared with the thread that runs quick actions,
     // and everything that still changes on it does so behind its own locks.
@@ -853,7 +856,12 @@ fn run_agent_with_shutdown_inner(
             Some(&quick_action_polling),
             expose_system_info,
         );
-        heartbeat_failing.store(outcome.is_err(), Ordering::SeqCst);
+        // Only a platform out of reach is recorded as such: a server that is
+        // disabled, or whose token was refused, was answered.
+        heartbeat_failing.store(
+            outcome.as_ref().is_err_and(ApiError::is_unreachable),
+            Ordering::SeqCst,
+        );
         match outcome {
             Ok(response) => {
                 // The platform has the reboot report this heartbeat carried.

@@ -12,6 +12,8 @@
 //! - an address outside the private ranges (RFC 1918, 100.64/10,
 //!   169.254/16, fc00::/7, fe80::/10) is `skipped` unless the host sets
 //!   `CONNLOG_PROBE_PUBLIC=true`;
+//! - never this host itself (loopback) nor a cloud's metadata address, and
+//!   an address named twice in a request is probed once;
 //! - one request at a time (`network_map` drops a request while one runs).
 //!
 //! The ICMP echo uses an unprivileged ping socket (`SOCK_DGRAM` /
@@ -156,6 +158,27 @@ pub fn is_private(ip: &IpAddr) -> bool {
     }
 }
 
+/// Addresses no probe or check ever goes to, whatever the host allows:
+/// this host itself (loopback, unspecified), multicast and broadcast, and
+/// the addresses clouds serve instance metadata and credentials on. They sit
+/// in ranges `is_private` takes for the local network, and nothing the
+/// console draws is ever there.
+pub fn is_never_probed(ip: &IpAddr) -> bool {
+    const METADATA_V4: [Ipv4Addr; 3] = [
+        Ipv4Addr::new(169, 254, 169, 254), // AWS, GCP, Azure, OpenStack, Hetzner
+        Ipv4Addr::new(169, 254, 170, 2),   // AWS container credentials
+        Ipv4Addr::new(100, 100, 100, 200), // Alibaba Cloud
+    ];
+    const METADATA_V6: Ipv6Addr = Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254);
+    if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
+        return true;
+    }
+    match ip {
+        IpAddr::V4(v4) => v4.is_broadcast() || METADATA_V4.contains(v4),
+        IpAddr::V6(v6) => *v6 == METADATA_V6,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Outcome {
@@ -200,13 +223,23 @@ pub struct Job {
 
 /// What a request comes to: each target's ports in the order given, then its
 /// echo when asked for; outside the private ranges, all of it skipped unless
-/// the host allows public targets.
+/// the host allows public targets. Skipped always: this host itself, a
+/// cloud's metadata address, and an address the request has already named.
 pub fn plan(request: &ProbeRequest, allow_public: bool) -> Vec<Job> {
+    let mut seen: Vec<IpAddr> = Vec::new();
     request
         .targets
         .iter()
         .flat_map(|target| {
-            let tried = allow_public || is_private(&target.address);
+            // An address named twice is probed once: a request is 32
+            // different addresses at most, not one address 32 times over.
+            let first = !seen.contains(&target.address);
+            seen.push(target.address);
+            // The simulations probe a listener on loopback, the one address
+            // a test can count on; nothing but a test build does.
+            let refused =
+                is_never_probed(&target.address) && !(cfg!(test) && target.address.is_loopback());
+            let tried = first && !refused && (allow_public || is_private(&target.address));
             target
                 .ports
                 .iter()
@@ -958,5 +991,42 @@ mod tests {
             matches!(echo.outcome, Outcome::Open | Outcome::Skipped),
             "{echo:?}"
         );
+    }
+    #[test]
+    fn never_this_host_or_a_metadata_address_and_a_repeated_address_once() {
+        let request = ProbeRequest::from_json(&serde_json::json!({
+            "id": "guard",
+            "targets": [
+                { "address": "169.254.169.254", "ports": [80] },
+                { "address": "224.0.0.251", "ports": [5353] },
+                { "address": "100.100.100.200", "ports": [80] },
+                { "address": "fd00:ec2::254", "ports": [80] },
+                { "address": "10.0.0.7", "ports": [22] },
+                { "address": "10.0.0.7", "ports": [80, 443], "icmp": true },
+                { "address": "169.254.10.1", "ports": [22] }
+            ]
+        }))
+        .unwrap();
+        // Allowing public targets does not allow these.
+        for allow_public in [false, true] {
+            let tried: Vec<(String, Option<u16>)> = plan(&request, allow_public)
+                .into_iter()
+                .filter(|job| job.tried)
+                .map(|job| (job.address.to_string(), job.port))
+                .collect();
+            assert_eq!(
+                tried,
+                [
+                    ("10.0.0.7".to_string(), Some(22)),
+                    ("169.254.10.1".to_string(), Some(22)),
+                ]
+            );
+        }
+        // Every job is still answered, the refused ones as skipped.
+        assert_eq!(plan(&request, false).len(), 9);
+        for own in ["127.0.0.1", "::1", "0.0.0.0", "255.255.255.255"] {
+            assert!(is_never_probed(&own.parse().unwrap()), "{own}");
+        }
+        assert!(!is_never_probed(&"10.0.0.7".parse().unwrap()));
     }
 }

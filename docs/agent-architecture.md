@@ -164,6 +164,7 @@ send_heartbeat()
                 X-Boot-Id (kernel boot id, if readable)
                 X-Remote-Reboot: allowed | disabled (daemon only)
                 X-Host-Settings: bmc=on|off,hostname=on|off,postmortem=on|off
+                X-Found: proxmox=on|off (daemon only, not from the Docker image)
                                  (daemon only; on/off values, never the file)
                 X-Os-Id, X-Os-Like (the distribution; daemon only, 1.23+)
                 X-Os-Version (only with CONNLOG_EXPOSE_SYSTEM_INFO)

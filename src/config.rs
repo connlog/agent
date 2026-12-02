@@ -8,7 +8,7 @@ use crate::features::discovery::{parse_discovery, DiscoveryLevel, CONF_DISCOVERY
 #[command(about = "ConnLog monitoring agent")]
 #[command(long_about = "ConnLog monitoring agent")]
 #[command(
-    after_help = "Common usage:\n  sudo CONNLOG_TOKEN=agent_xxxxxxxxxxxx connlog-agent install\n  sudo connlog-agent action add\n  sudo connlog-agent config enable-hostname\n  sudo connlog-agent status\n\nTip:\n  Run `sudo connlog-agent` with no arguments in a terminal for an interactive menu.\n  Use `connlog-agent action --help` to manage dashboard buttons.\n  Use `connlog-agent diagnostics --help` for heartbeat/config checks.\n\nLegacy flags still work for existing scripts: --install, --uninstall, --status, --update, --check-config, --test-heartbeat."
+    after_help = "Install options (remote reboot, network map, checks, BMC and more):\n  connlog-agent install --help\n\nCommon usage:\n  sudo CONNLOG_TOKEN=agent_xxxxxxxxxxxx connlog-agent install\n  sudo connlog-agent action add\n  sudo connlog-agent config enable-hostname\n  sudo connlog-agent status\n\nTip:\n  Run `sudo connlog-agent` with no arguments in a terminal for an interactive menu.\n  Use `connlog-agent action --help` to manage dashboard buttons.\n  Use `connlog-agent diagnostics --help` for heartbeat/config checks.\n\nLegacy flags still work for existing scripts: --install, --uninstall, --status, --update, --check-config, --test-heartbeat."
 )]
 #[command(version)]
 pub struct Config {
@@ -329,6 +329,100 @@ pub struct Config {
     pub bmc_insecure_tls: bool,
 }
 
+/// The commands whose help lists the install and service options. Every
+/// other command still accepts them (they are global, and existing scripts
+/// pass them anywhere); it only stops printing two screens of them under
+/// `status --help`.
+const SHOWS_INSTALL_OPTIONS: [&str; 2] = ["install", "register"];
+/// The options every command's help keeps.
+const ALWAYS_SHOWN: [&str; 2] = ["token", "endpoint"];
+
+fn hide_install_options(command: &mut clap::Command, ids: &[clap::Id]) {
+    let mut tidy = std::mem::take(command);
+    for id in ids {
+        if tidy.get_arguments().any(|arg| arg.get_id() == id) {
+            tidy = tidy.mut_arg(id, |arg| arg.hide(true));
+        }
+    }
+    for sub in tidy.get_subcommands_mut() {
+        hide_install_options(sub, ids);
+    }
+    *command = tidy;
+}
+
+impl Config {
+    /// The command line as `--help` prints it: what `Config::command()`
+    /// accepts, with the install options shown only where they apply. For
+    /// printing help only: arguments are parsed by `Config::command()`.
+    pub fn tidy_command() -> clap::Command {
+        use clap::CommandFactory;
+        let mut command = Self::command();
+        command.build();
+        let ids: Vec<clap::Id> = command
+            .get_arguments()
+            .filter(|arg| arg.is_global_set() && !ALWAYS_SHOWN.contains(&arg.get_id().as_str()))
+            .map(|arg| arg.get_id().clone())
+            .collect();
+        let mut kept = Vec::new();
+        for sub in command.get_subcommands_mut() {
+            if SHOWS_INSTALL_OPTIONS.contains(&sub.get_name()) {
+                kept.push(std::mem::take(sub));
+            } else {
+                kept.push(clap::Command::default());
+            }
+        }
+        hide_install_options(&mut command, &ids);
+        for (sub, kept) in command.get_subcommands_mut().zip(kept) {
+            if SHOWS_INSTALL_OPTIONS.contains(&kept.get_name()) {
+                *sub = kept;
+            }
+        }
+        command
+    }
+
+    /// The help a command line asks for, from the tidy command; none when it
+    /// asks for no help. `args` is the line without the program's name.
+    pub fn help_for(args: &[String]) -> Option<String> {
+        // What follows `--` is an action's own arguments, never ours.
+        let ours = args.split(|a| a == "--").next().unwrap_or_default();
+        let mut long = ours.iter().any(|a| a == "--help");
+        let short = ours.iter().any(|a| a == "-h");
+        let mut command = Self::tidy_command();
+        let mut at = &mut command;
+        for word in ours.iter().filter(|a| !a.starts_with('-')) {
+            if word == "help" && at.get_subcommands().next().is_some() {
+                long = true;
+                continue;
+            }
+            let Some(index) = at
+                .get_subcommands()
+                .position(|sub| sub.get_name() == word || sub.get_all_aliases().any(|a| a == word))
+            else {
+                break;
+            };
+            at = at.get_subcommands_mut().nth(index)?;
+        }
+        if long {
+            Some(at.render_long_help().to_string())
+        } else if short {
+            Some(at.render_help().to_string())
+        } else {
+            None
+        }
+    }
+
+    /// Parse the process's arguments as `Config::parse` does, but answer a
+    /// request for help from the tidy command.
+    pub fn parse_args() -> Self {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if let Some(help) = Self::help_for(&args) {
+            print!("{help}");
+            std::process::exit(0);
+        }
+        Self::parse()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum AgentCommand {
     /// Install, register, and start as a systemd service
@@ -343,7 +437,7 @@ pub enum AgentCommand {
     )]
     Register,
 
-    /// Show the systemd service status
+    /// Show whether the agent is running and reporting, and what to do if not
     Status,
 
     /// Refresh the installed systemd service file from this binary
@@ -1505,5 +1599,27 @@ mod tests {
         assert!(help.contains("disable"));
         assert!(help.contains("test"));
         assert!(help.contains("sudo connlog-agent action add"));
+    }
+    #[test]
+    fn help_lists_install_options_only_where_they_apply() {
+        let args = |line: &str| -> Vec<String> { line.split(' ').map(String::from).collect() };
+        let install = Config::help_for(&args("install --help")).unwrap();
+        assert!(install.contains("--enable-remote-reboot"));
+        assert!(install.contains("--bmc-endpoint"));
+
+        for line in ["--help", "status --help", "config set -h", "help config"] {
+            let help = Config::help_for(&args(line)).unwrap();
+            assert!(!help.contains("--enable-remote-reboot"), "{line}");
+            assert!(help.contains("--token"), "{line}");
+        }
+        assert!(Config::help_for(&args("help config"))
+            .unwrap()
+            .contains("enable-hostname"));
+
+        // No help asked for, or only by an action's own arguments.
+        assert!(Config::help_for(&args("status")).is_none());
+        assert!(Config::help_for(&args("action test disk -- -h")).is_none());
+        // Hidden is not refused: a script may still pass them anywhere.
+        assert!(Config::try_parse_from(["connlog-agent", "status", "--enable-checks"]).is_ok());
     }
 }

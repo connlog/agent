@@ -6,6 +6,90 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.30.0] — 2026-12-02
+
+### Added
+
+- **The agent says when its host is a Proxmox VE node (`X-Found`).** On
+  every heartbeat, `proxmox=on` or `proxmox=off`, so the console can show the
+  steps to add a read-only API token on a node that has none. Found by the
+  presence of `/etc/pve` or `/usr/bin/pvesh`: nothing is opened, read or run,
+  and no name, path or version leaves the host. It sets nothing up: reading
+  Proxmox still takes `sudo connlog-agent integration add`. Not sent from the
+  Docker image, which cannot see the host.
+
+## [1.29.0] — 2026-12-02
+
+### Added
+
+- **`diagnostics history` names a suspension.** Two records of one boot five
+  minutes or more apart, with no stop or start between them, read "Nothing
+  ran on the host: suspended, a paused virtual machine, or stalled". The
+  console reads the same records the same way and files the silence as
+  *Suspended or frozen* instead of a network outage
+  (`outage-classification.json`, four new cases). The record format is
+  unchanged.
+
+### Changed
+
+- **`connlog-agent status` answers first, then shows systemd.** Four lines:
+  the service (running for how long, restarts), the last heartbeat (accepted
+  how long ago, or why it is failing: the token refused, the server disabled,
+  ConnLog not reached), whether the service file is this binary's, and the
+  one command to run next. systemd's own output follows as before. The
+  heartbeat line needs sudo, as the record is the service account's.
+- **Help is a page, not three.** The install options (remote reboot, network
+  map, checks, BMC and the rest) are listed under `install --help` and
+  `register --help` only. Every command still accepts them, so existing
+  scripts are unaffected.
+- **The agent keeps reporting when the host runs out of memory.** The service
+  unit now reserves 64 MB that the kernel never reclaims from the agent
+  (`MemoryMin`, cgroup v2), tells the OOM killer to take nearly anything else
+  first (`OOMScoreAdjust=-900`), and caps the agent and the actions it runs at
+  512 MB (`MemoryMax`), so it can never be what exhausts the host. An action
+  killed at the cap does not stop the agent (`OOMPolicy=continue`). An
+  installed agent gets the new unit with this update.
+- **A disabled server or a refused token is no longer recorded as "ConnLog
+  could not be reached".** Only a transport failure or a 5xx is; a 401, 410,
+  423 or 429 is the platform answering.
+
+### Security
+
+- **Update files only from the platform.** The binary and signature URLs in a
+  heartbeat response must be HTTPS on a trusted ConnLog domain (or one root
+  added with `CONNLOG_ALLOWED_ENDPOINT_DOMAINS`), never a private or local
+  address: the rule an assigned endpoint is already held to. The signature
+  still decides what is installed; this decides what is fetched at all.
+- **Probes and checks never go to a cloud metadata address or to the host
+  itself.** `169.254.169.254`, `169.254.170.2`, `100.100.100.200`,
+  `fd00:ec2::254`, loopback, multicast and broadcast are answered `skipped`
+  (a check: `not-allowed`), whatever the discovery level and even with
+  `CONNLOG_PROBE_PUBLIC`. An address a probe request names twice is probed
+  once.
+- **Every response body is read under a cap** (1 MiB; an error body 8 KiB; a
+  signature 65 bytes), so nothing answering in the platform's place can make
+  the agent hold an unbounded body in memory.
+
+## [1.28.0] — 2026-12-02
+
+### Added
+
+- **Temperatures.** The once-a-minute metrics upload carries `temp.celsius`
+  for up to six sensors read from `/sys/class/hwmon` (no privilege needed):
+  each processor package, each NVMe drive and the board before single
+  cores, chosen by what a sensor is and not by how hot it reads, so the same
+  sensors go out every minute. A sensor is named by its chip and the chip's
+  own word for it (`coretemp Package id 0`, `nvme Composite #2`). Readings
+  outside -40 to 150 °C are left out.
+- **Failed systemd units.** `systemd.failed_units` (how many) and
+  `systemd.unit_failed` (which, at most 20, by unit name), from
+  `systemctl list-units --state=failed` with a 2 second deadline. A unit that
+  recovers is sent as 0 for five minutes, so the console sees it clear. A
+  host without systemd sends neither, which the console shows as not
+  reported. Both names were already in the platform's catalog
+  (`packages/agent-protocol/fixtures/metrics-uploads.json`, with a new case);
+  the console's Metrics tab draws them as they arrive.
+
 ## [1.27.0] — 2026-12-02
 
 ### Added

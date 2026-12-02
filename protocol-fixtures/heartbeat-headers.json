@@ -305,5 +305,15 @@
       "22.04/../x",
       "a-version-string-much-longer-than-thirty-two"
     ]
+  },
+  {
+    "description": "What the host runs that an integration could read, as on/off values only: proxmox is \"this host is a Proxmox VE node\" (the agent saw /etc/pve or /usr/bin/pvesh; nothing is opened or run). Sent by the daemon on every heartbeat from agent 1.30, keys in this order; absent from older agents and from the Docker image. A case marked \"agent\": false is one this agent never sends and the platform must still read (a newer agent's key, other spacing or case).",
+    "header": "X-Found",
+    "valid": [
+      { "sent": "proxmox=on", "read": { "proxmox": true } },
+      { "sent": "proxmox=off", "read": { "proxmox": false } },
+      { "agent": false, "sent": " Proxmox=ON , zfs=on ", "read": { "proxmox": true } }
+    ],
+    "invalid": ["", "proxmox", "proxmox=yes", "proxmox=on,,zfs=off", "zfs=on"]
   }
 ]
