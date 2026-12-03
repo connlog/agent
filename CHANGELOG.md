@@ -6,6 +6,16 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.33.1] — 2026-12-03
+
+### Fixed
+
+- **The release builds again.** `pin-project-lite` 0.2.17, which `reqwest`
+  pulls in, was yanked from crates.io after 1.32.0 shipped, and the
+  release's `cargo deny` refuses a yanked crate, so 1.33.0 never built.
+  The lockfile now has 0.2.19; nothing else changes. 1.33.1 is 1.33.0's
+  agent: everything listed under 1.33.0 ships with it.
+
 ## [1.33.0] — 2026-12-02
 
 ### Added
