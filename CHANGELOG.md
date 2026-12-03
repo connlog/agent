@@ -6,6 +6,36 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.33.0] — 2026-12-02
+
+### Added
+
+- **Proxmox VE: what each node and guest uses, the cluster's storage and its
+  backups.** The integration now reads `cluster/resources` whole, once,
+  instead of only its guests, and sends with each guest and online node its
+  CPU (a share of its cores), memory, root disk and uptime, and each storage
+  on each node with its type, content, whether Proxmox can reach it, and its
+  use. A virtual machine's disk use is 0 unless its guest agent tells
+  Proxmox; its size is always there.
+- **ZFS pools of every online node** (`nodes/<node>/disks/zfs`): health, size,
+  allocated and fragmentation, so a node without an agent is covered too.
+- **Backups:** the guests no backup job covers
+  (`cluster/backup-info/not-backed-up`), the backup runs that failed in the
+  last seven days on each node (their time and guest only: Proxmox's own
+  words for a failure can carry a path, and are never sent), and each
+  guest's newest backup, listed from every active storage that holds
+  backups, a shared one once, within 60 seconds.
+- Each of these reads on its own: what the token's role cannot read, or what
+  does not answer, is sent as `null`, never as an empty list, and the guests
+  read all the same. `PVEAuditor` on `/`, which `integration add --local`
+  and the documented steps give, reads all of it. `integration test` says
+  what it could not read.
+
+### Changed
+
+- Guests' interfaces are read last, with their 120-second budget of their
+  own, after everything above.
+
 ## [1.32.0] — 2026-12-02
 
 ### Added

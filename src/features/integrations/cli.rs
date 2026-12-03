@@ -346,7 +346,33 @@ fn summary(report: &proxmox::Report) -> String {
         if guests == 1 { "guest" } else { "guests" },
         report.bridges.len(),
         if report.bridges.len() == 1 { "" } else { "s" },
-    )
+    ) + &unreadable(report)
+}
+
+/// What the token's role could not read, so `integration test` says so
+/// where it is set up: a role short of `PVEAuditor` reads the guests all the
+/// same.
+fn unreadable(report: &proxmox::Report) -> String {
+    let backups = &report.backups;
+    let missing: Vec<&str> = [
+        (report.storages.is_none(), "storage"),
+        (report.zfs.is_none(), "ZFS pools"),
+        (
+            backups.uncovered.is_none() && backups.failures.is_none() && backups.latest.is_none(),
+            "backups",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(gone, what)| gone.then_some(what))
+    .collect();
+    if missing.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; could not read its {} (give the token PVEAuditor on /)",
+            missing.join(", ")
+        )
+    }
 }
 
 fn list() -> Result<()> {
@@ -469,11 +495,29 @@ mod tests {
                     name: "a".into(),
                     online: true,
                     address: None,
+                    resources: None,
                 };
                 2
             ],
             bridges: vec![],
             guests: vec![],
+            storages: None,
+            zfs: None,
+            backups: Default::default(),
+        };
+        assert_eq!(
+            summary(&report),
+            "cluster lab, 2 nodes, 0 guests, 0 bridges; could not read its storage, ZFS pools, backups (give the token PVEAuditor on /)"
+        );
+        let report = proxmox::Report {
+            storages: Some(vec![]),
+            zfs: Some(vec![]),
+            backups: crate::features::integrations::proxmox_storage::Backups {
+                uncovered: Some(vec![]),
+                latest: None,
+                failures: None,
+            },
+            ..report
         };
         assert_eq!(
             summary(&report),

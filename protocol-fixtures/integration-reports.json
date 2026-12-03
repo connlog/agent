@@ -166,6 +166,664 @@
       }
     },
     {
+      "description": "A cluster read by an agent from 1.33.0: what each node and guest uses (a VM's disk use is 0, which Proxmox does not know without its guest agent), its storages, a degraded ZFS pool, and its backups: a guest no job covers, each guest's newest backup, two failed runs.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "lab",
+            "kind": "proxmox",
+            "error": null,
+            "proxmox": {
+              "cluster": "lab",
+              "nodes": [
+                {
+                  "name": "pve-1",
+                  "online": true,
+                  "address": "10.0.20.2",
+                  "resources": {
+                    "cpu": 0.12,
+                    "cores": 16,
+                    "memory": {
+                      "used": 51539607552,
+                      "total": 68719476736
+                    },
+                    "disk": {
+                      "used": 9663676416,
+                      "total": 100931731456
+                    },
+                    "uptimeSecs": 2797200
+                  }
+                },
+                {
+                  "name": "pve-2",
+                  "online": false,
+                  "address": "10.0.20.3",
+                  "resources": null
+                }
+              ],
+              "bridges": [
+                {
+                  "node": "pve-1",
+                  "name": "vmbr0",
+                  "ports": ["enp3s0"],
+                  "vlanAware": true,
+                  "cidr": "10.0.20.2/24"
+                }
+              ],
+              "guests": [
+                {
+                  "vmid": 100,
+                  "kind": "qemu",
+                  "name": "web-1",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:01",
+                      "bridge": "vmbr0",
+                      "vlan": 20,
+                      "address": null
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.05,
+                    "cores": 4,
+                    "memory": {
+                      "used": 3221225472,
+                      "total": 8589934592
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 34359738368
+                    },
+                    "uptimeSecs": 86400
+                  }
+                },
+                {
+                  "vmid": 101,
+                  "kind": "lxc",
+                  "name": "dns",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:02",
+                      "bridge": "vmbr0",
+                      "vlan": null,
+                      "address": "10.0.20.53"
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.01,
+                    "cores": 1,
+                    "memory": {
+                      "used": 268435456,
+                      "total": 536870912
+                    },
+                    "disk": {
+                      "used": 2147483648,
+                      "total": 8589934592
+                    },
+                    "uptimeSecs": 604800
+                  }
+                },
+                {
+                  "vmid": 102,
+                  "kind": "qemu",
+                  "name": "old-build",
+                  "node": "pve-2",
+                  "running": false,
+                  "nics": [],
+                  "resources": {
+                    "cpu": 0,
+                    "cores": 2,
+                    "memory": {
+                      "used": 0,
+                      "total": 4294967296
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 68719476736
+                    },
+                    "uptimeSecs": 0
+                  }
+                }
+              ],
+              "storages": [
+                {
+                  "node": "pve-1",
+                  "name": "local-zfs",
+                  "type": "zfspool",
+                  "shared": false,
+                  "active": true,
+                  "content": ["images", "rootdir"],
+                  "usage": {
+                    "used": 654982512640,
+                    "total": 923417968640
+                  }
+                },
+                {
+                  "node": "pve-1",
+                  "name": "pbs",
+                  "type": "pbs",
+                  "shared": true,
+                  "active": true,
+                  "content": ["backup"],
+                  "usage": {
+                    "used": 1288490188800,
+                    "total": 4294967296000
+                  }
+                }
+              ],
+              "zfs": [
+                {
+                  "node": "pve-1",
+                  "name": "rpool",
+                  "health": "DEGRADED",
+                  "usage": {
+                    "used": 665719930880,
+                    "total": 996432412672
+                  },
+                  "fragPct": 21
+                }
+              ],
+              "backups": {
+                "uncovered": [102],
+                "latest": [
+                  {
+                    "vmid": 100,
+                    "at": 1764633600,
+                    "storage": "pbs"
+                  },
+                  {
+                    "vmid": 101,
+                    "at": 1764633900,
+                    "storage": "pbs"
+                  }
+                ],
+                "failures": [
+                  {
+                    "node": "pve-1",
+                    "at": 1764547200,
+                    "vmid": null
+                  },
+                  {
+                    "node": "pve-1",
+                    "at": 1764460800,
+                    "vmid": 101
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "read": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "lab",
+            "kind": "proxmox",
+            "error": null,
+            "proxmox": {
+              "cluster": "lab",
+              "nodes": [
+                {
+                  "name": "pve-1",
+                  "online": true,
+                  "address": "10.0.20.2",
+                  "resources": {
+                    "cpu": 0.12,
+                    "cores": 16,
+                    "memory": {
+                      "used": 51539607552,
+                      "total": 68719476736
+                    },
+                    "disk": {
+                      "used": 9663676416,
+                      "total": 100931731456
+                    },
+                    "uptimeSecs": 2797200
+                  }
+                },
+                {
+                  "name": "pve-2",
+                  "online": false,
+                  "address": "10.0.20.3",
+                  "resources": null
+                }
+              ],
+              "bridges": [
+                {
+                  "node": "pve-1",
+                  "name": "vmbr0",
+                  "ports": ["enp3s0"],
+                  "vlanAware": true,
+                  "cidr": "10.0.20.2/24"
+                }
+              ],
+              "guests": [
+                {
+                  "vmid": 100,
+                  "kind": "qemu",
+                  "name": "web-1",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:01",
+                      "bridge": "vmbr0",
+                      "vlan": 20,
+                      "address": null
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.05,
+                    "cores": 4,
+                    "memory": {
+                      "used": 3221225472,
+                      "total": 8589934592
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 34359738368
+                    },
+                    "uptimeSecs": 86400
+                  }
+                },
+                {
+                  "vmid": 101,
+                  "kind": "lxc",
+                  "name": "dns",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:02",
+                      "bridge": "vmbr0",
+                      "vlan": null,
+                      "address": "10.0.20.53"
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.01,
+                    "cores": 1,
+                    "memory": {
+                      "used": 268435456,
+                      "total": 536870912
+                    },
+                    "disk": {
+                      "used": 2147483648,
+                      "total": 8589934592
+                    },
+                    "uptimeSecs": 604800
+                  }
+                },
+                {
+                  "vmid": 102,
+                  "kind": "qemu",
+                  "name": "old-build",
+                  "node": "pve-2",
+                  "running": false,
+                  "nics": [],
+                  "resources": {
+                    "cpu": 0,
+                    "cores": 2,
+                    "memory": {
+                      "used": 0,
+                      "total": 4294967296
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 68719476736
+                    },
+                    "uptimeSecs": 0
+                  }
+                }
+              ],
+              "storages": [
+                {
+                  "node": "pve-1",
+                  "name": "local-zfs",
+                  "type": "zfspool",
+                  "shared": false,
+                  "active": true,
+                  "content": ["images", "rootdir"],
+                  "usage": {
+                    "used": 654982512640,
+                    "total": 923417968640
+                  }
+                },
+                {
+                  "node": "pve-1",
+                  "name": "pbs",
+                  "type": "pbs",
+                  "shared": true,
+                  "active": true,
+                  "content": ["backup"],
+                  "usage": {
+                    "used": 1288490188800,
+                    "total": 4294967296000
+                  }
+                }
+              ],
+              "zfs": [
+                {
+                  "node": "pve-1",
+                  "name": "rpool",
+                  "health": "DEGRADED",
+                  "usage": {
+                    "used": 665719930880,
+                    "total": 996432412672
+                  },
+                  "fragPct": 21
+                }
+              ],
+              "backups": {
+                "uncovered": [102],
+                "latest": [
+                  {
+                    "vmid": 100,
+                    "at": 1764633600,
+                    "storage": "pbs"
+                  },
+                  {
+                    "vmid": 101,
+                    "at": 1764633900,
+                    "storage": "pbs"
+                  }
+                ],
+                "failures": [
+                  {
+                    "node": "pve-1",
+                    "at": 1764547200,
+                    "vmid": null
+                  },
+                  {
+                    "node": "pve-1",
+                    "at": 1764460800,
+                    "vmid": 101
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "The same cluster read with a token whose role sees the guests but not the storages, ZFS or backups: each is null, which says it could not be read, not that there is none.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "lab",
+            "kind": "proxmox",
+            "error": null,
+            "proxmox": {
+              "cluster": "lab",
+              "nodes": [
+                {
+                  "name": "pve-1",
+                  "online": true,
+                  "address": "10.0.20.2",
+                  "resources": {
+                    "cpu": 0.12,
+                    "cores": 16,
+                    "memory": {
+                      "used": 51539607552,
+                      "total": 68719476736
+                    },
+                    "disk": {
+                      "used": 9663676416,
+                      "total": 100931731456
+                    },
+                    "uptimeSecs": 2797200
+                  }
+                },
+                {
+                  "name": "pve-2",
+                  "online": false,
+                  "address": "10.0.20.3",
+                  "resources": null
+                }
+              ],
+              "bridges": [
+                {
+                  "node": "pve-1",
+                  "name": "vmbr0",
+                  "ports": ["enp3s0"],
+                  "vlanAware": true,
+                  "cidr": "10.0.20.2/24"
+                }
+              ],
+              "guests": [
+                {
+                  "vmid": 100,
+                  "kind": "qemu",
+                  "name": "web-1",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:01",
+                      "bridge": "vmbr0",
+                      "vlan": 20,
+                      "address": null
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.05,
+                    "cores": 4,
+                    "memory": {
+                      "used": 3221225472,
+                      "total": 8589934592
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 34359738368
+                    },
+                    "uptimeSecs": 86400
+                  }
+                },
+                {
+                  "vmid": 101,
+                  "kind": "lxc",
+                  "name": "dns",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:02",
+                      "bridge": "vmbr0",
+                      "vlan": null,
+                      "address": "10.0.20.53"
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.01,
+                    "cores": 1,
+                    "memory": {
+                      "used": 268435456,
+                      "total": 536870912
+                    },
+                    "disk": {
+                      "used": 2147483648,
+                      "total": 8589934592
+                    },
+                    "uptimeSecs": 604800
+                  }
+                },
+                {
+                  "vmid": 102,
+                  "kind": "qemu",
+                  "name": "old-build",
+                  "node": "pve-2",
+                  "running": false,
+                  "nics": [],
+                  "resources": {
+                    "cpu": 0,
+                    "cores": 2,
+                    "memory": {
+                      "used": 0,
+                      "total": 4294967296
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 68719476736
+                    },
+                    "uptimeSecs": 0
+                  }
+                }
+              ],
+              "storages": null,
+              "zfs": null,
+              "backups": {
+                "uncovered": null,
+                "latest": null,
+                "failures": null
+              }
+            }
+          }
+        ]
+      },
+      "read": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "lab",
+            "kind": "proxmox",
+            "error": null,
+            "proxmox": {
+              "cluster": "lab",
+              "nodes": [
+                {
+                  "name": "pve-1",
+                  "online": true,
+                  "address": "10.0.20.2",
+                  "resources": {
+                    "cpu": 0.12,
+                    "cores": 16,
+                    "memory": {
+                      "used": 51539607552,
+                      "total": 68719476736
+                    },
+                    "disk": {
+                      "used": 9663676416,
+                      "total": 100931731456
+                    },
+                    "uptimeSecs": 2797200
+                  }
+                },
+                {
+                  "name": "pve-2",
+                  "online": false,
+                  "address": "10.0.20.3",
+                  "resources": null
+                }
+              ],
+              "bridges": [
+                {
+                  "node": "pve-1",
+                  "name": "vmbr0",
+                  "ports": ["enp3s0"],
+                  "vlanAware": true,
+                  "cidr": "10.0.20.2/24"
+                }
+              ],
+              "guests": [
+                {
+                  "vmid": 100,
+                  "kind": "qemu",
+                  "name": "web-1",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:01",
+                      "bridge": "vmbr0",
+                      "vlan": 20,
+                      "address": null
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.05,
+                    "cores": 4,
+                    "memory": {
+                      "used": 3221225472,
+                      "total": 8589934592
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 34359738368
+                    },
+                    "uptimeSecs": 86400
+                  }
+                },
+                {
+                  "vmid": 101,
+                  "kind": "lxc",
+                  "name": "dns",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:02",
+                      "bridge": "vmbr0",
+                      "vlan": null,
+                      "address": "10.0.20.53"
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.01,
+                    "cores": 1,
+                    "memory": {
+                      "used": 268435456,
+                      "total": 536870912
+                    },
+                    "disk": {
+                      "used": 2147483648,
+                      "total": 8589934592
+                    },
+                    "uptimeSecs": 604800
+                  }
+                },
+                {
+                  "vmid": 102,
+                  "kind": "qemu",
+                  "name": "old-build",
+                  "node": "pve-2",
+                  "running": false,
+                  "nics": [],
+                  "resources": {
+                    "cpu": 0,
+                    "cores": 2,
+                    "memory": {
+                      "used": 0,
+                      "total": 4294967296
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 68719476736
+                    },
+                    "uptimeSecs": 0
+                  }
+                }
+              ],
+              "storages": null,
+              "zfs": null,
+              "backups": {
+                "uncovered": null,
+                "latest": null,
+                "failures": null
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "description": "One that read nothing says why in one word, and carries no data.",
       "upload": {
         "version": 1,
@@ -1090,6 +1748,981 @@
                   "nics": []
                 }
               ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A guest using more than all of its cores.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "lab",
+            "kind": "proxmox",
+            "error": null,
+            "proxmox": {
+              "cluster": "lab",
+              "nodes": [
+                {
+                  "name": "pve-1",
+                  "online": true,
+                  "address": "10.0.20.2",
+                  "resources": {
+                    "cpu": 0.12,
+                    "cores": 16,
+                    "memory": {
+                      "used": 51539607552,
+                      "total": 68719476736
+                    },
+                    "disk": {
+                      "used": 9663676416,
+                      "total": 100931731456
+                    },
+                    "uptimeSecs": 2797200
+                  }
+                },
+                {
+                  "name": "pve-2",
+                  "online": false,
+                  "address": "10.0.20.3",
+                  "resources": null
+                }
+              ],
+              "bridges": [
+                {
+                  "node": "pve-1",
+                  "name": "vmbr0",
+                  "ports": ["enp3s0"],
+                  "vlanAware": true,
+                  "cidr": "10.0.20.2/24"
+                }
+              ],
+              "guests": [
+                {
+                  "vmid": 100,
+                  "kind": "qemu",
+                  "name": "web-1",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:01",
+                      "bridge": "vmbr0",
+                      "vlan": 20,
+                      "address": null
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 1.5,
+                    "cores": 4,
+                    "memory": {
+                      "used": 3221225472,
+                      "total": 8589934592
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 34359738368
+                    },
+                    "uptimeSecs": 86400
+                  }
+                },
+                {
+                  "vmid": 101,
+                  "kind": "lxc",
+                  "name": "dns",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:02",
+                      "bridge": "vmbr0",
+                      "vlan": null,
+                      "address": "10.0.20.53"
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.01,
+                    "cores": 1,
+                    "memory": {
+                      "used": 268435456,
+                      "total": 536870912
+                    },
+                    "disk": {
+                      "used": 2147483648,
+                      "total": 8589934592
+                    },
+                    "uptimeSecs": 604800
+                  }
+                },
+                {
+                  "vmid": 102,
+                  "kind": "qemu",
+                  "name": "old-build",
+                  "node": "pve-2",
+                  "running": false,
+                  "nics": [],
+                  "resources": {
+                    "cpu": 0,
+                    "cores": 2,
+                    "memory": {
+                      "used": 0,
+                      "total": 4294967296
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 68719476736
+                    },
+                    "uptimeSecs": 0
+                  }
+                }
+              ],
+              "storages": [
+                {
+                  "node": "pve-1",
+                  "name": "local-zfs",
+                  "type": "zfspool",
+                  "shared": false,
+                  "active": true,
+                  "content": ["images", "rootdir"],
+                  "usage": {
+                    "used": 654982512640,
+                    "total": 923417968640
+                  }
+                },
+                {
+                  "node": "pve-1",
+                  "name": "pbs",
+                  "type": "pbs",
+                  "shared": true,
+                  "active": true,
+                  "content": ["backup"],
+                  "usage": {
+                    "used": 1288490188800,
+                    "total": 4294967296000
+                  }
+                }
+              ],
+              "zfs": [
+                {
+                  "node": "pve-1",
+                  "name": "rpool",
+                  "health": "DEGRADED",
+                  "usage": {
+                    "used": 665719930880,
+                    "total": 996432412672
+                  },
+                  "fragPct": 21
+                }
+              ],
+              "backups": {
+                "uncovered": [102],
+                "latest": [
+                  {
+                    "vmid": 100,
+                    "at": 1764633600,
+                    "storage": "pbs"
+                  },
+                  {
+                    "vmid": 101,
+                    "at": 1764633900,
+                    "storage": "pbs"
+                  }
+                ],
+                "failures": [
+                  {
+                    "node": "pve-1",
+                    "at": 1764547200,
+                    "vmid": null
+                  },
+                  {
+                    "node": "pve-1",
+                    "at": 1764460800,
+                    "vmid": 101
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A negative number of bytes in use.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "lab",
+            "kind": "proxmox",
+            "error": null,
+            "proxmox": {
+              "cluster": "lab",
+              "nodes": [
+                {
+                  "name": "pve-1",
+                  "online": true,
+                  "address": "10.0.20.2",
+                  "resources": {
+                    "cpu": 0.12,
+                    "cores": 16,
+                    "memory": {
+                      "used": 51539607552,
+                      "total": 68719476736
+                    },
+                    "disk": {
+                      "used": 9663676416,
+                      "total": 100931731456
+                    },
+                    "uptimeSecs": 2797200
+                  }
+                },
+                {
+                  "name": "pve-2",
+                  "online": false,
+                  "address": "10.0.20.3",
+                  "resources": null
+                }
+              ],
+              "bridges": [
+                {
+                  "node": "pve-1",
+                  "name": "vmbr0",
+                  "ports": ["enp3s0"],
+                  "vlanAware": true,
+                  "cidr": "10.0.20.2/24"
+                }
+              ],
+              "guests": [
+                {
+                  "vmid": 100,
+                  "kind": "qemu",
+                  "name": "web-1",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:01",
+                      "bridge": "vmbr0",
+                      "vlan": 20,
+                      "address": null
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.05,
+                    "cores": 4,
+                    "memory": {
+                      "used": 3221225472,
+                      "total": 8589934592
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 34359738368
+                    },
+                    "uptimeSecs": 86400
+                  }
+                },
+                {
+                  "vmid": 101,
+                  "kind": "lxc",
+                  "name": "dns",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:02",
+                      "bridge": "vmbr0",
+                      "vlan": null,
+                      "address": "10.0.20.53"
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.01,
+                    "cores": 1,
+                    "memory": {
+                      "used": 268435456,
+                      "total": 536870912
+                    },
+                    "disk": {
+                      "used": 2147483648,
+                      "total": 8589934592
+                    },
+                    "uptimeSecs": 604800
+                  }
+                },
+                {
+                  "vmid": 102,
+                  "kind": "qemu",
+                  "name": "old-build",
+                  "node": "pve-2",
+                  "running": false,
+                  "nics": [],
+                  "resources": {
+                    "cpu": 0,
+                    "cores": 2,
+                    "memory": {
+                      "used": 0,
+                      "total": 4294967296
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 68719476736
+                    },
+                    "uptimeSecs": 0
+                  }
+                }
+              ],
+              "storages": [
+                {
+                  "node": "pve-1",
+                  "name": "local-zfs",
+                  "type": "zfspool",
+                  "shared": false,
+                  "active": true,
+                  "content": ["images", "rootdir"],
+                  "usage": {
+                    "used": -1,
+                    "total": 923417968640
+                  }
+                },
+                {
+                  "node": "pve-1",
+                  "name": "pbs",
+                  "type": "pbs",
+                  "shared": true,
+                  "active": true,
+                  "content": ["backup"],
+                  "usage": {
+                    "used": 1288490188800,
+                    "total": 4294967296000
+                  }
+                }
+              ],
+              "zfs": [
+                {
+                  "node": "pve-1",
+                  "name": "rpool",
+                  "health": "DEGRADED",
+                  "usage": {
+                    "used": 665719930880,
+                    "total": 996432412672
+                  },
+                  "fragPct": 21
+                }
+              ],
+              "backups": {
+                "uncovered": [102],
+                "latest": [
+                  {
+                    "vmid": 100,
+                    "at": 1764633600,
+                    "storage": "pbs"
+                  },
+                  {
+                    "vmid": 101,
+                    "at": 1764633900,
+                    "storage": "pbs"
+                  }
+                ],
+                "failures": [
+                  {
+                    "node": "pve-1",
+                    "at": 1764547200,
+                    "vmid": null
+                  },
+                  {
+                    "node": "pve-1",
+                    "at": 1764460800,
+                    "vmid": 101
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A fragmentation past 100 percent.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "lab",
+            "kind": "proxmox",
+            "error": null,
+            "proxmox": {
+              "cluster": "lab",
+              "nodes": [
+                {
+                  "name": "pve-1",
+                  "online": true,
+                  "address": "10.0.20.2",
+                  "resources": {
+                    "cpu": 0.12,
+                    "cores": 16,
+                    "memory": {
+                      "used": 51539607552,
+                      "total": 68719476736
+                    },
+                    "disk": {
+                      "used": 9663676416,
+                      "total": 100931731456
+                    },
+                    "uptimeSecs": 2797200
+                  }
+                },
+                {
+                  "name": "pve-2",
+                  "online": false,
+                  "address": "10.0.20.3",
+                  "resources": null
+                }
+              ],
+              "bridges": [
+                {
+                  "node": "pve-1",
+                  "name": "vmbr0",
+                  "ports": ["enp3s0"],
+                  "vlanAware": true,
+                  "cidr": "10.0.20.2/24"
+                }
+              ],
+              "guests": [
+                {
+                  "vmid": 100,
+                  "kind": "qemu",
+                  "name": "web-1",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:01",
+                      "bridge": "vmbr0",
+                      "vlan": 20,
+                      "address": null
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.05,
+                    "cores": 4,
+                    "memory": {
+                      "used": 3221225472,
+                      "total": 8589934592
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 34359738368
+                    },
+                    "uptimeSecs": 86400
+                  }
+                },
+                {
+                  "vmid": 101,
+                  "kind": "lxc",
+                  "name": "dns",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:02",
+                      "bridge": "vmbr0",
+                      "vlan": null,
+                      "address": "10.0.20.53"
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.01,
+                    "cores": 1,
+                    "memory": {
+                      "used": 268435456,
+                      "total": 536870912
+                    },
+                    "disk": {
+                      "used": 2147483648,
+                      "total": 8589934592
+                    },
+                    "uptimeSecs": 604800
+                  }
+                },
+                {
+                  "vmid": 102,
+                  "kind": "qemu",
+                  "name": "old-build",
+                  "node": "pve-2",
+                  "running": false,
+                  "nics": [],
+                  "resources": {
+                    "cpu": 0,
+                    "cores": 2,
+                    "memory": {
+                      "used": 0,
+                      "total": 4294967296
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 68719476736
+                    },
+                    "uptimeSecs": 0
+                  }
+                }
+              ],
+              "storages": [
+                {
+                  "node": "pve-1",
+                  "name": "local-zfs",
+                  "type": "zfspool",
+                  "shared": false,
+                  "active": true,
+                  "content": ["images", "rootdir"],
+                  "usage": {
+                    "used": 654982512640,
+                    "total": 923417968640
+                  }
+                },
+                {
+                  "node": "pve-1",
+                  "name": "pbs",
+                  "type": "pbs",
+                  "shared": true,
+                  "active": true,
+                  "content": ["backup"],
+                  "usage": {
+                    "used": 1288490188800,
+                    "total": 4294967296000
+                  }
+                }
+              ],
+              "zfs": [
+                {
+                  "node": "pve-1",
+                  "name": "rpool",
+                  "health": "DEGRADED",
+                  "usage": {
+                    "used": 665719930880,
+                    "total": 996432412672
+                  },
+                  "fragPct": 140
+                }
+              ],
+              "backups": {
+                "uncovered": [102],
+                "latest": [
+                  {
+                    "vmid": 100,
+                    "at": 1764633600,
+                    "storage": "pbs"
+                  },
+                  {
+                    "vmid": 101,
+                    "at": 1764633900,
+                    "storage": "pbs"
+                  }
+                ],
+                "failures": [
+                  {
+                    "node": "pve-1",
+                    "at": 1764547200,
+                    "vmid": null
+                  },
+                  {
+                    "node": "pve-1",
+                    "at": 1764460800,
+                    "vmid": 101
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A guest no job covers with an id Proxmox never gives.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "lab",
+            "kind": "proxmox",
+            "error": null,
+            "proxmox": {
+              "cluster": "lab",
+              "nodes": [
+                {
+                  "name": "pve-1",
+                  "online": true,
+                  "address": "10.0.20.2",
+                  "resources": {
+                    "cpu": 0.12,
+                    "cores": 16,
+                    "memory": {
+                      "used": 51539607552,
+                      "total": 68719476736
+                    },
+                    "disk": {
+                      "used": 9663676416,
+                      "total": 100931731456
+                    },
+                    "uptimeSecs": 2797200
+                  }
+                },
+                {
+                  "name": "pve-2",
+                  "online": false,
+                  "address": "10.0.20.3",
+                  "resources": null
+                }
+              ],
+              "bridges": [
+                {
+                  "node": "pve-1",
+                  "name": "vmbr0",
+                  "ports": ["enp3s0"],
+                  "vlanAware": true,
+                  "cidr": "10.0.20.2/24"
+                }
+              ],
+              "guests": [
+                {
+                  "vmid": 100,
+                  "kind": "qemu",
+                  "name": "web-1",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:01",
+                      "bridge": "vmbr0",
+                      "vlan": 20,
+                      "address": null
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.05,
+                    "cores": 4,
+                    "memory": {
+                      "used": 3221225472,
+                      "total": 8589934592
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 34359738368
+                    },
+                    "uptimeSecs": 86400
+                  }
+                },
+                {
+                  "vmid": 101,
+                  "kind": "lxc",
+                  "name": "dns",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:02",
+                      "bridge": "vmbr0",
+                      "vlan": null,
+                      "address": "10.0.20.53"
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.01,
+                    "cores": 1,
+                    "memory": {
+                      "used": 268435456,
+                      "total": 536870912
+                    },
+                    "disk": {
+                      "used": 2147483648,
+                      "total": 8589934592
+                    },
+                    "uptimeSecs": 604800
+                  }
+                },
+                {
+                  "vmid": 102,
+                  "kind": "qemu",
+                  "name": "old-build",
+                  "node": "pve-2",
+                  "running": false,
+                  "nics": [],
+                  "resources": {
+                    "cpu": 0,
+                    "cores": 2,
+                    "memory": {
+                      "used": 0,
+                      "total": 4294967296
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 68719476736
+                    },
+                    "uptimeSecs": 0
+                  }
+                }
+              ],
+              "storages": [
+                {
+                  "node": "pve-1",
+                  "name": "local-zfs",
+                  "type": "zfspool",
+                  "shared": false,
+                  "active": true,
+                  "content": ["images", "rootdir"],
+                  "usage": {
+                    "used": 654982512640,
+                    "total": 923417968640
+                  }
+                },
+                {
+                  "node": "pve-1",
+                  "name": "pbs",
+                  "type": "pbs",
+                  "shared": true,
+                  "active": true,
+                  "content": ["backup"],
+                  "usage": {
+                    "used": 1288490188800,
+                    "total": 4294967296000
+                  }
+                }
+              ],
+              "zfs": [
+                {
+                  "node": "pve-1",
+                  "name": "rpool",
+                  "health": "DEGRADED",
+                  "usage": {
+                    "used": 665719930880,
+                    "total": 996432412672
+                  },
+                  "fragPct": 21
+                }
+              ],
+              "backups": {
+                "uncovered": [7],
+                "latest": [
+                  {
+                    "vmid": 100,
+                    "at": 1764633600,
+                    "storage": "pbs"
+                  },
+                  {
+                    "vmid": 101,
+                    "at": 1764633900,
+                    "storage": "pbs"
+                  }
+                ],
+                "failures": [
+                  {
+                    "node": "pve-1",
+                    "at": 1764547200,
+                    "vmid": null
+                  },
+                  {
+                    "node": "pve-1",
+                    "at": 1764460800,
+                    "vmid": 101
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A backup's time as text.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "lab",
+            "kind": "proxmox",
+            "error": null,
+            "proxmox": {
+              "cluster": "lab",
+              "nodes": [
+                {
+                  "name": "pve-1",
+                  "online": true,
+                  "address": "10.0.20.2",
+                  "resources": {
+                    "cpu": 0.12,
+                    "cores": 16,
+                    "memory": {
+                      "used": 51539607552,
+                      "total": 68719476736
+                    },
+                    "disk": {
+                      "used": 9663676416,
+                      "total": 100931731456
+                    },
+                    "uptimeSecs": 2797200
+                  }
+                },
+                {
+                  "name": "pve-2",
+                  "online": false,
+                  "address": "10.0.20.3",
+                  "resources": null
+                }
+              ],
+              "bridges": [
+                {
+                  "node": "pve-1",
+                  "name": "vmbr0",
+                  "ports": ["enp3s0"],
+                  "vlanAware": true,
+                  "cidr": "10.0.20.2/24"
+                }
+              ],
+              "guests": [
+                {
+                  "vmid": 100,
+                  "kind": "qemu",
+                  "name": "web-1",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:01",
+                      "bridge": "vmbr0",
+                      "vlan": 20,
+                      "address": null
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.05,
+                    "cores": 4,
+                    "memory": {
+                      "used": 3221225472,
+                      "total": 8589934592
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 34359738368
+                    },
+                    "uptimeSecs": 86400
+                  }
+                },
+                {
+                  "vmid": 101,
+                  "kind": "lxc",
+                  "name": "dns",
+                  "node": "pve-1",
+                  "running": true,
+                  "nics": [
+                    {
+                      "mac": "bc:24:11:00:00:02",
+                      "bridge": "vmbr0",
+                      "vlan": null,
+                      "address": "10.0.20.53"
+                    }
+                  ],
+                  "resources": {
+                    "cpu": 0.01,
+                    "cores": 1,
+                    "memory": {
+                      "used": 268435456,
+                      "total": 536870912
+                    },
+                    "disk": {
+                      "used": 2147483648,
+                      "total": 8589934592
+                    },
+                    "uptimeSecs": 604800
+                  }
+                },
+                {
+                  "vmid": 102,
+                  "kind": "qemu",
+                  "name": "old-build",
+                  "node": "pve-2",
+                  "running": false,
+                  "nics": [],
+                  "resources": {
+                    "cpu": 0,
+                    "cores": 2,
+                    "memory": {
+                      "used": 0,
+                      "total": 4294967296
+                    },
+                    "disk": {
+                      "used": 0,
+                      "total": 68719476736
+                    },
+                    "uptimeSecs": 0
+                  }
+                }
+              ],
+              "storages": [
+                {
+                  "node": "pve-1",
+                  "name": "local-zfs",
+                  "type": "zfspool",
+                  "shared": false,
+                  "active": true,
+                  "content": ["images", "rootdir"],
+                  "usage": {
+                    "used": 654982512640,
+                    "total": 923417968640
+                  }
+                },
+                {
+                  "node": "pve-1",
+                  "name": "pbs",
+                  "type": "pbs",
+                  "shared": true,
+                  "active": true,
+                  "content": ["backup"],
+                  "usage": {
+                    "used": 1288490188800,
+                    "total": 4294967296000
+                  }
+                }
+              ],
+              "zfs": [
+                {
+                  "node": "pve-1",
+                  "name": "rpool",
+                  "health": "DEGRADED",
+                  "usage": {
+                    "used": 665719930880,
+                    "total": 996432412672
+                  },
+                  "fragPct": 21
+                }
+              ],
+              "backups": {
+                "uncovered": [102],
+                "latest": [
+                  {
+                    "vmid": 100,
+                    "at": "2025-12-02",
+                    "storage": "pbs"
+                  },
+                  {
+                    "vmid": 101,
+                    "at": 1764633900,
+                    "storage": "pbs"
+                  }
+                ],
+                "failures": [
+                  {
+                    "node": "pve-1",
+                    "at": 1764547200,
+                    "vmid": null
+                  },
+                  {
+                    "node": "pve-1",
+                    "at": 1764460800,
+                    "vmid": 101
+                  }
+                ]
+              }
             }
           }
         ]

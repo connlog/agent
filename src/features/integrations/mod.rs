@@ -19,6 +19,7 @@ pub mod opnsense;
 pub mod pinning;
 pub mod proxmox;
 pub mod proxmox_local;
+pub mod proxmox_storage;
 pub mod snmp;
 pub mod switch;
 pub mod values;
@@ -438,6 +439,14 @@ pub struct Report {
     pub integrations: Vec<State>,
 }
 
+/// Seconds since the Unix epoch; 0 for a clock set before it, which only
+/// widens the window of failed backups asked for.
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// One integration read now. `names`: whether the workspace takes device
 /// names, which only a firewall's leases carry.
 pub fn read_one(integration: &Integration, names: bool) -> State {
@@ -460,7 +469,7 @@ pub fn read_one(integration: &Integration, names: bool) -> State {
                 .and_then(|api| opnsense::read(&api, names))
                 .map(|report| state.opnsense = Some(report)),
             _ => proxmox::HttpApi::new(url, id, secret, *pin)
-                .and_then(|api| proxmox::read(&api))
+                .and_then(|api| proxmox::read(&api, unix_now()))
                 .map(|report| state.proxmox = Some(report)),
         },
         Access::Snmp {
