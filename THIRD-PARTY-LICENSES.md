@@ -1583,7 +1583,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: form_urlencoded 1.2.2
+Used by: form_urlencoded 1.2.3
 
 ```text
 Copyright (c) 2013-2016 The rust-url developers
@@ -1618,7 +1618,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: idna 1.1.0, percent-encoding 2.3.2, url 2.5.8
+Used by: idna 1.1.0, percent-encoding 2.3.2, url 2.5.9
 
 ```text
 Copyright (c) 2013-2025 The rust-url developers
@@ -3044,7 +3044,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: connlog-agent 1.24.1
+Used by: connlog-agent 1.35.1
 
 ```text
 MIT License
@@ -3106,7 +3106,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: anyhow 1.0.104, atomic-waker 1.1.2, displaydoc 0.2.7, itoa 1.0.19, once_cell 1.21.4, pin-project-lite 0.2.17, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, syn 3.0.10, unicode-ident 1.0.27, zmij 1.0.23
+Used by: anyhow 1.0.104, atomic-waker 1.1.2, displaydoc 0.2.7, itoa 1.0.19, once_cell 1.21.4, pin-project-lite 0.2.19, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.157, syn 3.0.10, unicode-ident 1.0.27, zmij 1.0.23
 
 ```text
 Permission is hereby granted, free of charge, to any

@@ -6,6 +6,19 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.35.1] — 2026-12-07
+
+### Security
+
+- **The release builds again.** RUSTSEC-2026-0649 was published against
+  `serde_json` 1.0.154 after 1.35.0 merged: deserializing a `RawValue`
+  from a `serde_json::Map` skips JSON validation. The agent never builds a
+  `RawValue`, so it was not exposed, but the release's `cargo deny`
+  refuses any crate with an advisory, so 1.35.0 never built. The lockfile
+  now has 1.0.157 and `Cargo.toml` requires at least that; nothing else
+  changes. 1.35.1 is 1.35.0's agent: everything listed under 1.35.0 and
+  1.34.0 ships with it.
+
 ## [1.35.0] — 2026-12-06
 
 ### Added
