@@ -13,7 +13,7 @@ pub enum Packaging {
     /// `install.sh`: a systemd service, settings in the root-only agent.conf,
     /// updates applied by the root-side `ExecStopPost` step.
     Systemd,
-    /// The Docker image (docs/topology/PLAN.md, T13.1): settings are the
+    /// The Docker image (apps/web/src/features/topology/README.md, T13.1): settings are the
     /// container's environment, and a new image is the update. There is no
     /// root-side step to verify and swap a binary, and none is wanted: the
     /// image's digest is what the operator pinned.

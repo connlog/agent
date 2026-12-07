@@ -1,4 +1,4 @@
-//! VLAN ids of this host's own VLAN interfaces (docs/topology/PLAN.md, T8.2),
+//! VLAN ids of this host's own VLAN interfaces (apps/web/src/features/topology/README.md, T8.2),
 //! for a host whose discovery level is `passive` or above.
 //!
 //! Read with one netlink link dump (`RTM_GETLINK`, `features::netlink`), the

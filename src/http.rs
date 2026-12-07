@@ -12,6 +12,9 @@ use crate::features::heartbeat_telemetry::{
     new_request_id, ErrorCategory, EventBuilder, EventType, HeartbeatTelemetry, HB_LOG_TARGET,
 };
 use crate::features::integrations::{COLLECTOR_DISABLED, COLLECTOR_ENABLED, COLLECTOR_HEADER};
+use crate::features::monitor_only::{
+    MONITOR_ONLY_DISABLED, MONITOR_ONLY_ENABLED, MONITOR_ONLY_HEADER,
+};
 use crate::features::network_map::{NETWORK_MAP_DISABLED, NETWORK_MAP_ENABLED, NETWORK_MAP_HEADER};
 use crate::features::quick_actions::{
     QuickActionRequest, QuickActionResultPayload, QuickActionsManifestPayload,
@@ -216,6 +219,8 @@ pub struct ApiClient {
     checks_enabled: Option<bool>,
     /// CONNLOG_COLLECTOR (`X-Collector`); `None` until the daemon says.
     collector_enabled: Option<bool>,
+    /// CONNLOG_MONITOR_ONLY (`X-Monitor-Only`); `None` until the daemon says.
+    monitor_only: Option<bool>,
     /// `X-Packaging`; `None` until the daemon says.
     packaging: Option<crate::platform::Packaging>,
     /// What the host runs that an integration could read (`X-Found`);
@@ -224,6 +229,11 @@ pub struct ApiClient {
     /// What the host runs (`X-Os-*`, agent 1.23); `None` until the daemon
     /// says, so a diagnostic command or a test sends none of it.
     os: Option<OsReporting>,
+    /// The host's hardware identity (`X-System-Ids`, O.1), hashed; `None`
+    /// until the daemon says, or when the firmware names nothing.
+    system_ids: Option<String>,
+    /// Whether the last heartbeat's answer asked for them.
+    system_ids_asked: std::sync::atomic::AtomicBool,
     /// What became of the last reboot request, sent until a heartbeat is
     /// accepted (`features::remote_reboot`).
     reboot_report: Mutex<Option<RebootReport>>,
@@ -352,6 +362,7 @@ impl ApiClient {
             machine_id: crate::identity::machine_id(),
             boot_id: crate::identity::boot_id(),
             remote_reboot_allowed: None,
+            monitor_only: None,
             host_settings: None,
             discovery: None,
             checks_enabled: None,
@@ -359,6 +370,8 @@ impl ApiClient {
             packaging: None,
             found: None,
             os: None,
+            system_ids: None,
+            system_ids_asked: std::sync::atomic::AtomicBool::new(false),
             reboot_report: Mutex::new(None),
             heartbeat_url: Mutex::new(heartbeat_url),
             telemetry: None,
@@ -392,6 +405,12 @@ impl ApiClient {
         self.checks_enabled = Some(enabled);
     }
 
+    /// Whether root locked this host to reporting only, said on every
+    /// heartbeat (`X-Monitor-Only`).
+    pub fn set_monitor_only(&mut self, enabled: bool) {
+        self.monitor_only = Some(enabled);
+    }
+
     /// Whether this host is a collector, said on every heartbeat (`X-Collector`).
     pub fn set_collector_enabled(&mut self, enabled: bool) {
         self.collector_enabled = Some(enabled);
@@ -413,6 +432,17 @@ impl ApiClient {
             share_version,
             read: Mutex::new(None),
         });
+    }
+
+    /// The host's hardware identity, sent only after the platform asks.
+    pub fn set_system_ids(&mut self, ids: &[String]) {
+        self.system_ids = crate::features::system_id::header_value(ids);
+    }
+
+    /// A heartbeat's `system_ids`: whether the next one carries them.
+    pub fn ask_system_ids(&self, asked: bool) {
+        self.system_ids_asked
+            .store(asked, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub fn set_packaging(&mut self, packaging: crate::platform::Packaging) {
@@ -665,11 +695,34 @@ impl ApiClient {
             );
         }
 
+        if let Some(enabled) = self.monitor_only {
+            headers.insert(
+                MONITOR_ONLY_HEADER,
+                HeaderValue::from_static(if enabled {
+                    MONITOR_ONLY_ENABLED
+                } else {
+                    MONITOR_ONLY_DISABLED
+                }),
+            );
+        }
+
         if let Some(packaging) = self.packaging {
             headers.insert(
                 PACKAGING_HEADER,
                 HeaderValue::from_static(packaging.as_str()),
             );
+        }
+
+        if let Some(ids) = &self.system_ids {
+            if self
+                .system_ids_asked
+                .load(std::sync::atomic::Ordering::SeqCst)
+            {
+                headers.insert(
+                    crate::features::system_id::SYSTEM_IDS_HEADER,
+                    HeaderValue::from_str(ids).context("Failed to create system-ids header")?,
+                );
+            }
         }
 
         if let Some(found) = &self.found {
@@ -1135,6 +1188,42 @@ impl ApiClient {
         if !response.status().is_success() {
             return Err(ApiError::HttpError {
                 status: response.status().as_u16(),
+                message: error_body_excerpt(response),
+            });
+        }
+        Ok(())
+    }
+
+    /// Post the agent's own panic report (`features::panic_report`, Q.5).
+    /// A 429 is `RateLimited` and a 5xx an `HttpError`: the caller keeps the
+    /// report for both, and forgets it once the platform has answered.
+    pub fn send_panic_report(
+        &self,
+        report: &crate::features::panic_report::PanicReport,
+    ) -> Result<(), ApiError> {
+        let url = format!("{}/api/agents/panic", self.base_url);
+        // SECURITY: Never log the token
+        let mut request = self
+            .client
+            .post(&url)
+            .header(CONTENT_TYPE, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {}", self.token));
+        if let Some(mid) = &self.machine_id {
+            request = request.header("X-Machine-Id", mid);
+        }
+        let response = request
+            .json(report)
+            .send()
+            .context("Failed to send the panic report")?;
+        let status = response.status();
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            return Err(ApiError::RateLimited {
+                retry_after_secs: None,
+            });
+        }
+        if !status.is_success() {
+            return Err(ApiError::HttpError {
+                status: status.as_u16(),
                 message: error_body_excerpt(response),
             });
         }
@@ -2117,6 +2206,15 @@ mod shared_fixtures {
             }
             .header_value()
         }
+        fn system_ids(read: &Value) -> String {
+            let ids: Vec<String> = read
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|id| id.as_str().unwrap().to_string())
+                .collect();
+            crate::features::system_id::header_value(&ids).unwrap()
+        }
         fn found(read: &Value) -> String {
             crate::features::found::Found {
                 proxmox: read["proxmox"].as_bool().unwrap(),
@@ -2161,11 +2259,19 @@ mod shared_fixtures {
                 Sent::OneOf(&[super::COLLECTOR_ENABLED, super::COLLECTOR_DISABLED]),
             ),
             (
+                super::MONITOR_ONLY_HEADER,
+                Sent::OneOf(&[super::MONITOR_ONLY_ENABLED, super::MONITOR_ONLY_DISABLED]),
+            ),
+            (
                 super::REBOOT_MESSAGE_HEADER,
                 Sent::Parsed(crate::features::remote_reboot::sanitize_message),
             ),
             (super::PACKAGING_HEADER, Sent::OneOf(&PACKAGINGS)),
             (crate::features::found::FOUND_HEADER, Sent::Encoded(found)),
+            (
+                crate::features::system_id::SYSTEM_IDS_HEADER,
+                Sent::Encoded(system_ids),
+            ),
             (
                 super::OS_ID_HEADER,
                 Sent::Parsed(crate::platform::os_release::sanitize_id),

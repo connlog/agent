@@ -367,6 +367,7 @@ fn main() -> Result<()> {
                     config.expose_system_info,
                     config.requested_remote_reboot(),
                     config.requested_checks(),
+                    config.monitor_only,
                     &network_map,
                 );
             }
@@ -434,6 +435,7 @@ fn main() -> Result<()> {
             AgentCommand::CollectPostmortem => {
                 return features::postmortem::run_collect(config.share_postmortem);
             }
+            AgentCommand::CollectSystemId => return features::system_id::run_collect(),
             AgentCommand::CheckConfig => {
                 let token = config
                     .token
@@ -547,6 +549,7 @@ fn main() -> Result<()> {
             config.expose_system_info,
             config.requested_remote_reboot(),
             config.requested_checks(),
+            config.monitor_only,
             &network_map,
         );
     }
@@ -564,6 +567,18 @@ fn main() -> Result<()> {
     let packaging = platform::Packaging::current();
     let allow_remote_reboot = config.remote_reboot_allowed() && packaging.manages_itself();
     let hold_updates = config.hold_updates;
+    // Root's lock (`features::monitor_only`). `Config`'s accessors already
+    // answer with it for reboot, discovery and checks; removal and quick
+    // actions are refused in the loop.
+    let monitor_only = config.monitor_only();
+    let overridden = config.overridden_by_monitor_only();
+    if !overridden.is_empty() {
+        warn!(
+            "{} is on: ignoring {} in agent.conf",
+            features::monitor_only::CONF_MONITOR_ONLY,
+            overridden.join(", ")
+        );
+    }
     // Resolve BMC config here (where the parsed Config is in scope). None ->
     // the poller stays inert.
     let bmc_config = features::bmc::BmcConfig::from_config(&config);
@@ -574,6 +589,11 @@ fn main() -> Result<()> {
     };
     // Bad site or port values are warned about here, once, and left out.
     let network_map = features::network_map::NetworkMapSettings::from_config(&config);
+    // Likewise a watched unit the agent cannot name.
+    let host_sources = features::series::HostSources {
+        watched_units: config.watched_units(),
+        docker: config.docker_enabled(),
+    };
 
     // A service stop (or the host shutting down) sets `stop` instead of
     // killing the process, so the loop ends where it is and exits 0.
@@ -588,11 +608,13 @@ fn main() -> Result<()> {
         expose_system_info,
         allow_remote_reboot,
         hold_updates,
+        monitor_only,
         host_settings,
         network_map,
         config.checks_enabled(),
         config.collector_enabled(),
         bmc_config,
+        host_sources,
         stop,
     )
 }
@@ -605,11 +627,13 @@ fn run_agent_with_shutdown_inner(
     expose_system_info: bool,
     allow_remote_reboot: bool,
     hold_updates: bool,
+    monitor_only: bool,
     host_settings: http::HostSettings,
     network_map: features::network_map::NetworkMapSettings,
     checks_enabled: bool,
     collector_enabled: bool,
     bmc_config: Option<features::bmc::BmcConfig>,
+    host_sources: features::series::HostSources,
     stop: Arc<AtomicBool>,
 ) -> Result<()> {
     info!("ConnLog Agent v{} starting", AGENT_VERSION);
@@ -694,6 +718,7 @@ fn run_agent_with_shutdown_inner(
     );
     client.set_telemetry(telemetry);
     client.set_remote_reboot_allowed(allow_remote_reboot);
+    client.set_monitor_only(monitor_only);
     client.set_host_settings(host_settings);
     client.set_discovery(network_map.discovery);
     client.set_checks_enabled(checks_enabled);
@@ -705,10 +730,13 @@ fn run_agent_with_shutdown_inner(
         client.set_found(features::found::Found::detect());
     }
     client.report_os(expose_system_info);
+    client.set_system_ids(&features::system_id::local(
+        &features::heartbeat_telemetry::default_state_dir(),
+    ));
     // Set up; from here it is shared with the thread that runs quick actions,
     // and everything that still changes on it does so behind its own locks.
     let client = Arc::new(client);
-    let action_runner = ActionRunner::start(Arc::clone(&client));
+    let action_runner = ActionRunner::start(Arc::clone(&client), monitor_only);
     // From here the loop either turns or is restarted (systemd installs only).
     platform::watchdog::arm();
     if packaging == platform::Packaging::Docker {
@@ -720,6 +748,12 @@ fn run_agent_with_shutdown_inner(
         info!(
             "Running from the FreeBSD package: settings are in {}, and a new package is the update",
             install::freebsd::CONF
+        );
+    } else if monitor_only {
+        info!(
+            "Monitor only is on: this host reports and takes signed updates, and refuses reboot, \
+             removal, quick actions, discovery and checks from the dashboard; \
+             `sudo connlog-agent config set monitor-only=off` lifts it"
         );
     } else {
         if !network_map.enabled() {
@@ -737,6 +771,8 @@ fn run_agent_with_shutdown_inner(
     // A reboot this agent handed to systemd before it last exited: say what
     // became of it on the next heartbeats.
     let state_dir = features::heartbeat_telemetry::default_state_dir();
+    // From here a panic, caught or not, is kept for the platform (Q.5).
+    features::panic_report::install(state_dir.clone(), AGENT_VERSION);
     let boot_id = identity::boot_id();
     if let Some(report) = remote_reboot::take_attempt_outcome(
         &state_dir,
@@ -798,13 +834,14 @@ fn run_agent_with_shutdown_inner(
         metrics_upload_target.1,
         Arc::clone(&stop),
         &config.metrics,
+        host_sources,
     );
 
-    let mut quick_actions = QuickActionsRegistry::load();
+    let mut quick_actions = action_runner.registry();
     let mut quick_actions_fingerprint = quick_actions.fingerprint();
     // What root registered on this host (actions.toml) is what the dashboard
     // may run (owner, 2026-10-31): its manifest, even an empty one, so actions
-    // removed here leave the dashboard too.
+    // removed here, or locked away by monitor only, leave the dashboard too.
     publish_quick_actions_manifest(&client, &quick_actions);
     let mut quick_action_polling = QuickActionPollState::new(&config.quick_actions, &quick_actions);
 
@@ -815,6 +852,7 @@ fn run_agent_with_shutdown_inner(
     let mut consecutive_decommissioned = 0u32;
     let mut consecutive_reboot_commands = 0u32;
     let mut reboot_refusal_logged = false;
+    let mut uninstall_refusal_logged = false;
     let mut history_answers = HistoryAnswers::default();
 
     // ── Update strategy ──────────────────────────────────────────
@@ -877,9 +915,22 @@ fn run_agent_with_shutdown_inner(
                     info!("✓ Successfully registered with ConnLog");
                     first_heartbeat = false;
                 }
+                if features::panic_report::pending() {
+                    send_panic_report(&client, &state_dir);
+                }
 
-                // Check for remote uninstall command (require consecutive confirmations)
-                if response.uninstall {
+                // Check for remote uninstall command (require consecutive confirmations).
+                // A monitor-only host never counts one: only root removes it.
+                if response.uninstall && monitor_only {
+                    consecutive_uninstall_commands = 0;
+                    if !uninstall_refusal_logged {
+                        warn!(
+                            "Refusing remote uninstall request: this host is monitor only \
+                             (CONNLOG_MONITOR_ONLY is true). To remove the agent: sudo connlog-agent uninstall"
+                        );
+                        uninstall_refusal_logged = true;
+                    }
+                } else if response.uninstall {
                     consecutive_uninstall_commands += 1;
                     consecutive_reboot_commands = 0;
                     warn!(
@@ -897,23 +948,30 @@ fn run_agent_with_shutdown_inner(
                 } else {
                     // Reset if server stops requesting uninstall
                     consecutive_uninstall_commands = 0;
+                    uninstall_refusal_logged = false;
                 }
 
                 // Remote host reboot (require consecutive confirmations). Uninstall
                 // takes precedence when both flags are present. A host that
                 // refuses remote reboot never counts a request at all.
-                if !response.uninstall && response.reboot && !allow_remote_reboot {
+                // On a monitor-only host a refused uninstall does not hide a
+                // reboot request either: both are refused.
+                let uninstall_pending = response.uninstall && !monitor_only;
+                if !uninstall_pending && response.reboot && !allow_remote_reboot {
                     if !reboot_refusal_logged {
-                        warn!(
-                            "Refusing remote reboot request: remote reboot is off on this host (CONNLOG_ALLOW_REMOTE_REBOOT is not true)"
-                        );
+                        let why = if monitor_only {
+                            "This host is monitor only (CONNLOG_MONITOR_ONLY is true)"
+                        } else {
+                            "Remote reboot is off on this host (CONNLOG_ALLOW_REMOTE_REBOOT is not true)"
+                        };
+                        warn!("Refusing remote reboot request: {why}");
                         client.set_reboot_report(Some(RebootReport::new(
                             RebootState::RefusedDisabled,
-                            "Remote reboot is off on this host (CONNLOG_ALLOW_REMOTE_REBOOT is not true)",
+                            why,
                         )));
                         reboot_refusal_logged = true;
                     }
-                } else if !response.uninstall && response.reboot {
+                } else if !uninstall_pending && response.reboot {
                     consecutive_reboot_commands += 1;
                     warn!(
                         "Received remote reboot command ({}/{})",
@@ -1053,6 +1111,7 @@ fn run_agent_with_shutdown_inner(
                 );
                 checks.on_heartbeat(response.check_request, allow_private);
                 integrations.on_heartbeat(response.integrations, response.device_names);
+                client.ask_system_ids(response.system_ids);
 
                 // Monitoring-only: do not execute dashboard-triggered commands.
                 if !response.quick_actions.is_empty() {
@@ -1111,6 +1170,25 @@ fn run_agent_with_shutdown_inner(
                 // platform glitch.
                 let backoff = std::cmp::min(30 + 10 * consecutive_unauthorized as u64, 120);
                 if interruptible_sleep(&stop, backoff).is_err() {
+                    return Ok(());
+                }
+            }
+            Err(ApiError::Decommissioned) if monitor_only => {
+                // Only root removes a monitor-only install. The server no
+                // longer knows this agent, so there is nothing to report to:
+                // keep the files, ask as rarely as a disabled agent does, and
+                // say once what to do.
+                consecutive_unauthorized = 0;
+                consecutive_errors = 0;
+                if consecutive_decommissioned == 0 {
+                    warn!(
+                        "Agent decommissioned by the server (410 Gone). This host is monitor only \
+                         (CONNLOG_MONITOR_ONLY is true), so the install is kept. \
+                         To remove it: sudo connlog-agent uninstall"
+                    );
+                }
+                consecutive_decommissioned = 1;
+                if interruptible_sleep(&stop, DISABLED_BACKOFF_SECS).is_err() {
                     return Ok(());
                 }
             }
@@ -1358,16 +1436,16 @@ fn sleep_with_quick_action_polling(
 }
 
 fn reload_quick_actions_if_changed(
-    client: &ApiClient,
+    runner: &ActionRunner,
     quick_actions: &mut QuickActionsRegistry,
     quick_actions_fingerprint: &mut String,
 ) -> bool {
-    let reloaded_quick_actions = QuickActionsRegistry::load();
+    let reloaded_quick_actions = runner.registry();
     let reloaded_fingerprint = reloaded_quick_actions.fingerprint();
     if reloaded_fingerprint != *quick_actions_fingerprint {
         *quick_actions = reloaded_quick_actions;
         *quick_actions_fingerprint = reloaded_fingerprint;
-        publish_quick_actions_manifest(client, quick_actions);
+        publish_quick_actions_manifest(&runner.client, quick_actions);
         return true;
     }
     false
@@ -1381,7 +1459,7 @@ fn poll_quick_actions_once(
     quick_action_polling: &mut QuickActionPollState,
     runner: &ActionRunner,
 ) {
-    if reload_quick_actions_if_changed(client, quick_actions, quick_actions_fingerprint) {
+    if reload_quick_actions_if_changed(runner, quick_actions, quick_actions_fingerprint) {
         quick_action_polling.sync(quick_actions_config, quick_actions);
     }
 
@@ -1426,10 +1504,13 @@ struct ActionRunner {
     /// The daemon's client, which the poll that claims the requests uses too.
     client: Arc<ApiClient>,
     jobs: std::sync::mpsc::Sender<(QuickActionsRegistry, Vec<QuickActionRequest>)>,
+    /// Root's lock (`features::monitor_only`): no action is published,
+    /// polled for or run.
+    monitor_only: bool,
 }
 
 impl ActionRunner {
-    fn start(client: Arc<ApiClient>) -> Self {
+    fn start(client: Arc<ApiClient>, monitor_only: bool) -> Self {
         let (jobs, claimed) =
             std::sync::mpsc::channel::<(QuickActionsRegistry, Vec<QuickActionRequest>)>();
         let for_actions = Arc::clone(&client);
@@ -1451,11 +1532,36 @@ impl ActionRunner {
             // Without the thread the sends below fail and say so per request.
             error!("Quick actions cannot run: no thread for them ({e})");
         }
-        Self { client, jobs }
+        Self {
+            client,
+            jobs,
+            monitor_only,
+        }
+    }
+
+    /// The actions the dashboard may run on this host: what root registered
+    /// in actions.toml, and none at all under the monitor-only lock. The one
+    /// place the daemon reads the file, so the lock cannot be missed on a
+    /// reload.
+    fn registry(&self) -> QuickActionsRegistry {
+        if self.monitor_only {
+            QuickActionsRegistry::disabled()
+        } else {
+            QuickActionsRegistry::load()
+        }
     }
 
     fn run(&self, registry: &QuickActionsRegistry, requests: Vec<QuickActionRequest>) {
         if requests.is_empty() {
+            return;
+        }
+        // The empty registry already means nothing is polled for; this holds
+        // even if a request arrives some other way.
+        if self.monitor_only {
+            warn!(
+                "{} quick action request(s) refused: this host is monitor only",
+                requests.len()
+            );
             return;
         }
         let count = requests.len();
@@ -1744,6 +1850,31 @@ fn send_postmortem(client: &ApiClient, state_dir: &std::path::Path) {
     }
 }
 
+/// Send the agent's own panic, kept by the hook (`features::panic_report`),
+/// now that the platform answers. Forgotten once it has answered (accepted
+/// or refused); kept when it could not take it (out of reach, a 5xx, a 429).
+fn send_panic_report(client: &ApiClient, state_dir: &std::path::Path) {
+    let Some(report) = features::panic_report::read_pending(state_dir) else {
+        // Gone, or not a report: nothing to send.
+        features::panic_report::forget(state_dir);
+        return;
+    };
+    match client.send_panic_report(&report) {
+        Ok(()) => {
+            features::panic_report::clear_sent(state_dir, &report);
+            info!(
+                "Sent this agent's last panic ({}, x{}) for error tracking",
+                report.location, report.count
+            );
+        }
+        Err(ApiError::HttpError { status, .. }) if status < 500 => {
+            features::panic_report::clear_sent(state_dir, &report);
+            warn!("The platform refused the panic report (HTTP {status}); dropped");
+        }
+        Err(e) => warn!("Panic report not sent, kept for the next heartbeat: {e}"),
+    }
+}
+
 /// Records the clean stop when the daemon loop ends because of SIGTERM or
 /// SIGINT: waits for the sampler to finish its current record so the stop is
 /// the last one, then writes it.
@@ -1867,6 +1998,7 @@ struct HeartbeatResult {
     connections: bool,
     integrations: bool,
     device_names: bool,
+    system_ids: bool,
 }
 
 fn send_heartbeat(
@@ -2044,6 +2176,7 @@ fn send_heartbeat(
         connections: response.connections,
         integrations: response.integrations,
         device_names: response.device_names,
+        system_ids: response.system_ids,
     })
 }
 
@@ -2230,6 +2363,32 @@ mod packaging_tests {
     /// What Docker refuses: everything that installs or updates a systemd
     /// install. Running, diagnosing and integrations stay, and `config` says
     /// what to put in the container's environment instead.
+    /// Under root's lock the daemon's registry is the empty one, never the
+    /// file: the manifest it publishes takes every action off the dashboard,
+    /// and with no enabled action nothing is polled for.
+    #[test]
+    fn a_monitor_only_host_offers_no_quick_actions() {
+        let client = super::ApiClient::new("https://connlog.invalid".into(), "agent_t".into())
+            .expect("a client needs no network to be built");
+        let runner = super::ActionRunner::start(std::sync::Arc::new(client), true);
+        let registry = runner.registry();
+        let manifest = registry.manifest();
+        assert!(!manifest.enabled);
+        assert!(manifest.actions.is_empty());
+
+        let mut polling =
+            QuickActionPollState::new(&crate::heartbeat::QuickActionsConfig::default(), &registry);
+        assert!(!polling.due(Instant::now() + Duration::from_secs(3600)));
+        polling.sync(
+            &crate::heartbeat::QuickActionsConfig {
+                enabled: true,
+                ..Default::default()
+            },
+            &registry,
+        );
+        assert!(!polling.due(Instant::now() + Duration::from_secs(3600)));
+    }
+
     /// A failing poll waits longer each time, up to 30 s, and one that
     /// goes through brings back the usual interval.
     #[test]

@@ -141,6 +141,29 @@ pub struct Config {
     )]
     pub hold_updates: bool,
 
+    /// Root's lock on everything the platform could ask this host to do
+    /// (`features::monitor_only`). Off unless set to true.
+    ///
+    /// Set CONNLOG_MONITOR_ONLY=true in /etc/connlog/agent.conf (run
+    /// `connlog-agent config set monitor-only=on`, or install with
+    /// `--monitor-only`) and the agent only reports and updates itself: it
+    /// refuses remote reboot and remote removal, runs no quick action, and
+    /// its discovery and checks are off, whatever the file's other lines
+    /// say. The file is root-only, so neither the platform nor the running
+    /// agent can lift the lock. A bare `--monitor-only` is true; `None` is
+    /// "not set", which `install` needs to keep an existing choice.
+    #[arg(
+        long = "monitor-only",
+        env = "CONNLOG_MONITOR_ONLY",
+        action = clap::ArgAction::Set,
+        value_parser = clap::builder::BoolishValueParser::new(),
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true",
+        global = true
+    )]
+    pub monitor_only: Option<bool>,
+
     /// With `install`: write CONNLOG_ALLOW_REMOTE_REBOOT=true, so the
     /// dashboard may reboot this host.
     #[arg(
@@ -156,7 +179,7 @@ pub struct Config {
     #[arg(long = "disable-remote-reboot", global = true)]
     pub disable_remote_reboot: bool,
 
-    // ── Network map (docs/topology/PLAN.md) ──
+    // ── Network map (apps/web/src/features/topology/README.md) ──
     //
     // Off unless the root-only agent.conf says CONNLOG_NETWORK_MAP=true. Site
     // and ports are read as plain text and checked by
@@ -275,6 +298,31 @@ pub struct Config {
         hide = true
     )]
     pub sweep_routed: Option<bool>,
+
+    /// systemd units to watch (CONNLOG_WATCH_UNITS, M.7): a comma list of at
+    /// most 8; `nginx` is `nginx.service`. Each one's state and restarts go
+    /// up every minute, and one not running opens an incident.
+    #[arg(
+        long = "watch-units",
+        env = "CONNLOG_WATCH_UNITS",
+        global = true,
+        hide = true,
+        value_name = "UNITS"
+    )]
+    pub watch_units: Option<String>,
+
+    /// Whether this host reads its Docker containers (CONNLOG_DOCKER, M.8)
+    /// from /var/run/docker.sock, read-only. Off unless set to true; the
+    /// agent's user needs the docker group, which the administrator gives.
+    #[arg(
+        long = "docker",
+        env = "CONNLOG_DOCKER",
+        action = clap::ArgAction::Set,
+        value_parser = clap::builder::BoolishValueParser::new(),
+        global = true,
+        hide = true
+    )]
+    pub docker: Option<bool>,
 
     // ── BMC hardware-health (Dell iDRAC / HPE iLO / OpenBMC via Redfish) ──
     //
@@ -459,6 +507,11 @@ pub enum AgentCommand {
     #[command(hide = true)]
     CollectPostmortem,
 
+    /// Save this host's hardware identity, hashed, for the service account
+    /// (root; run by the systemd ExecStartPre hook)
+    #[command(hide = true)]
+    CollectSystemId,
+
     /// Manage local dashboard actions
     #[command(
         alias = "actions",
@@ -473,7 +526,7 @@ pub enum AgentCommand {
     /// Integrations this host reads as a collector (Proxmox VE)
     #[command(
         long_about = "Manage the integrations this host reads as a collector.\n\nEach one is a file in /etc/connlog/integrations.d, readable by root and the agent's service account only. Its secret is read from standard input, never from the command line, and never leaves this host.",
-        after_help = "Examples:\n  sudo connlog-agent integration add pve --url https://pve.lan:8006 --token-id connlog@pve!collector\n  sudo connlog-agent integration list\n  sudo connlog-agent integration test pve\n  sudo connlog-agent integration remove pve"
+        after_help = "Examples:\n  sudo connlog-agent integration add pve --url https://pve.lan:8006 --token-id 'connlog@pve!collector'\n  sudo connlog-agent integration list\n  sudo connlog-agent integration test pve\n  sudo connlog-agent integration remove pve"
     )]
     Integration {
         #[command(subcommand)]
@@ -638,17 +691,17 @@ pub enum LocalConfigCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum IntegrationCommand {
-    /// Add a Proxmox VE, OPNsense or SNMP integration (or replace one of the same name)
+    /// Add a Proxmox VE, OPNsense, SNMP or Redfish integration (or replace one of the same name)
     #[command(
-        long_about = "Add an integration, test it, and make this host a collector.\n\nProxmox VE, on the node itself (--local): makes a read-only user (connlog@pve, role PVEAuditor on /) and an API token for this node with pveum, pins the node's own certificate and reads it at https://127.0.0.1:8006. Nothing else on the node is changed; --dry-run prints the commands and runs none. `integration remove` takes the token away again.\n\nProxmox VE from another host (the default kind): create the token first, under Datacenter → Permissions → API Tokens, for a user with the PVEAuditor role on /, privilege separation off (or give the token PVEAuditor itself). Pass its id as --token-id.\n\nOPNsense (--kind opnsense): create a user that is not an administrator, in a group with only these pages: Status: Interfaces overview, System: Gateways, and the lease page of the DHCP server it runs (Services: Kea DHCP, Services: Dnsmasq DNS/DHCP, or Status: DHCP leases for the ISC plugin). Create an API key for that user (System → Access → Users) and pass the key as --key.\n\nA switch or router over SNMP (--kind snmp, --url snmp://host[:port]): v2c with a read-only community (--snmp-version 2c), or, better, v3 with a read-only user (--snmp-version 3 --user …), SHA-256 or SHA authentication (--auth) and AES-128 privacy (--no-privacy for authNoPriv). MD5 and DES are not offered: they are broken. It reads the interfaces, VLANs, LLDP neighbours and bridge table; give the community or user a view of no more.\n\nThe secrets (token secret, API secret, community, v3 passwords) are read from standard input, one per line, never from the command line.\n\nA device's own certificate is usually self-signed: the command shows its SHA-256 fingerprint and asks before trusting it, or takes it from --fingerprint. With a certificate a public authority signed, pass --system-trust instead.\n\nExamples:\n  sudo connlog-agent integration add pve --local\n  sudo connlog-agent integration add pve --local --dry-run\n  sudo connlog-agent integration add pve --url https://pve.lan:8006 --token-id connlog@pve!collector\n  echo \"$SECRET\" | sudo connlog-agent integration add lab --url https://10.0.20.2:8006 --token-id connlog@pve!collector --fingerprint AB:CD:…\n  sudo connlog-agent integration add fw --kind opnsense --url https://10.0.0.1 --key w86XNZob…\n  sudo connlog-agent integration add core --kind snmp --url snmp://10.0.0.2 --snmp-version 3 --user connlog"
+        long_about = "Add an integration, test it, and make this host a collector.\n\nProxmox VE, on the node itself (--local): makes a read-only user (connlog@pve, role PVEAuditor on /) and an API token for this node with pveum, pins the node's own certificate and reads it at https://127.0.0.1:8006. Nothing else on the node is changed; --dry-run prints the commands and runs none. `integration remove` takes the token away again.\n\nProxmox VE from another host (the default kind): create the token first, under Datacenter → Permissions → API Tokens, for a user with the PVEAuditor role on /, privilege separation off (or give the token PVEAuditor itself). Pass its id as --token-id.\n\nOPNsense (--kind opnsense): create a user that is not an administrator, in a group with only these pages: Status: Interfaces overview, System: Gateways, and the lease page of the DHCP server it runs (Services: Kea DHCP, Services: Dnsmasq DNS/DHCP, or Status: DHCP leases for the ISC plugin). Create an API key for that user (System → Access → Users) and pass the key as --key.\n\nA switch or router over SNMP (--kind snmp, --url snmp://host[:port]): v2c with a read-only community (--snmp-version 2c), or, better, v3 with a read-only user (--snmp-version 3 --user …), SHA-256 or SHA authentication (--auth) and AES-128 privacy (--no-privacy for authNoPriv). MD5 and DES are not offered: they are broken. It reads the interfaces, VLANs, LLDP neighbours and bridge table; give the community or user a view of no more.\n\nThe secrets (token secret, API secret, community, v3 passwords, the controller's password) are read from standard input, one per line, never from the command line.\n\nA device's own certificate is usually self-signed: the command shows its SHA-256 fingerprint and asks before trusting it, or takes it from --fingerprint. With a certificate a public authority signed, pass --system-trust instead.\n\nExamples:\n  sudo connlog-agent integration add pve --local\n  sudo connlog-agent integration add pve --local --dry-run\n  sudo connlog-agent integration add pve --url https://pve.lan:8006 --token-id 'connlog@pve!collector'\n  echo \"$SECRET\" | sudo connlog-agent integration add lab --url https://10.0.20.2:8006 --token-id 'connlog@pve!collector' --fingerprint AB:CD:…\n  sudo connlog-agent integration add fw --kind opnsense --url https://10.0.0.1 --key w86XNZob…\n  sudo connlog-agent integration add core --kind snmp --url snmp://10.0.0.2 --snmp-version 3 --user connlog\n  sudo connlog-agent integration add r650-idrac --kind redfish --url https://10.0.0.120 --user connlog"
     )]
     Add {
         /// A short name: a-z, 0-9 and -, at most 32
         name: String,
-        /// What it is: proxmox, opnsense or snmp
-        #[arg(long, default_value = "proxmox", value_parser = ["proxmox", "opnsense", "snmp"])]
+        /// What it is: proxmox, opnsense, snmp or redfish
+        #[arg(long, default_value = "proxmox", value_parser = ["proxmox", "opnsense", "snmp", "redfish"])]
         kind: String,
-        /// The address: https://host:8006 for Proxmox, https://host for OPNsense, snmp://host[:port]
+        /// The address: https://host:8006 for Proxmox, https://host for OPNsense and a controller, snmp://host[:port]
         #[arg(long, required_unless_present = "local")]
         url: Option<String>,
         /// Proxmox, on the node itself: make the read-only user and token here, and read this node
@@ -663,7 +716,7 @@ pub enum IntegrationCommand {
         /// SNMP: 2c or 3
         #[arg(long = "snmp-version", value_parser = ["2c", "3"])]
         snmp_version: Option<String>,
-        /// SNMP v3: the user
+        /// SNMP v3, or a controller over Redfish: the user
         #[arg(long)]
         user: Option<String>,
         /// SNMP v3: sha256 or sha
@@ -938,6 +991,7 @@ impl fmt::Debug for Config {
             .field("allow_remote_reboot", &self.allow_remote_reboot)
             .field("share_postmortem", &self.share_postmortem)
             .field("hold_updates", &self.hold_updates)
+            .field("monitor_only", &self.monitor_only)
             .field("enable_remote_reboot", &self.enable_remote_reboot)
             .field("disable_remote_reboot", &self.disable_remote_reboot)
             .field("network_map", &self.network_map)
@@ -951,6 +1005,8 @@ impl fmt::Debug for Config {
             .field("network_map_ports", &self.network_map_ports)
             .field("probe_public", &self.probe_public)
             .field("sweep_routed", &self.sweep_routed)
+            .field("watch_units", &self.watch_units)
+            .field("docker", &self.docker)
             .finish()
     }
 }
@@ -959,7 +1015,36 @@ impl Config {
     /// Whether the running agent accepts remote reboot: only an explicit true,
     /// and never with `--disable-remote-reboot`.
     pub fn remote_reboot_allowed(&self) -> bool {
-        self.allow_remote_reboot == Some(true) && !self.disable_remote_reboot
+        self.allow_remote_reboot == Some(true)
+            && !self.disable_remote_reboot
+            && !self.monitor_only()
+    }
+
+    /// Whether root locked this host to reporting only: only an explicit
+    /// true. It wins over every setting that lets the platform ask for
+    /// something (`features::monitor_only`), which is why the accessors
+    /// below read it rather than each caller.
+    pub fn monitor_only(&self) -> bool {
+        self.monitor_only == Some(true)
+    }
+
+    /// The lines of agent.conf the lock overrides while it is on, as they
+    /// are written, so the daemon can say once which ones it is ignoring.
+    pub fn overridden_by_monitor_only(&self) -> Vec<&'static str> {
+        if !self.monitor_only() {
+            return Vec::new();
+        }
+        let mut lines = Vec::new();
+        if self.allow_remote_reboot == Some(true) {
+            lines.push("CONNLOG_ALLOW_REMOTE_REBOOT");
+        }
+        if self.checks == Some(true) {
+            lines.push(crate::features::checks::CONF_CHECKS);
+        }
+        if self.unlocked_discovery_ceiling() != DiscoveryLevel::Off {
+            lines.push(CONF_DISCOVERY);
+        }
+        lines
     }
 
     /// The remote-reboot choice this `install` makes, if it makes one: the
@@ -977,12 +1062,28 @@ impl Config {
 
     /// Whether the running agent runs checks: only an explicit true.
     pub fn checks_enabled(&self) -> bool {
-        self.checks == Some(true)
+        self.checks == Some(true) && !self.monitor_only()
     }
 
     /// Whether the running agent is a collector: only an explicit true.
     pub fn collector_enabled(&self) -> bool {
         self.collector == Some(true)
+    }
+
+    /// Whether the running agent reads Docker's containers: only an
+    /// explicit true.
+    pub fn docker_enabled(&self) -> bool {
+        self.docker == Some(true)
+    }
+
+    /// The units to watch: those `CONNLOG_WATCH_UNITS` names that the agent
+    /// can, the first eight. What it cannot is said once, here, and left out.
+    pub fn watched_units(&self) -> Vec<String> {
+        let raw = self.watch_units.as_deref();
+        if let Err(e) = crate::features::series::parse_watched(raw.unwrap_or_default()) {
+            log::warn!("CONNLOG_WATCH_UNITS: {e}; watching only what can be watched");
+        }
+        crate::features::series::watched_of(raw)
     }
 
     /// The checks choice this `install` makes, if it makes one:
@@ -999,8 +1100,16 @@ impl Config {
     /// The running agent's discovery ceiling: CONNLOG_DISCOVERY, else
     /// CONNLOG_NETWORK_MAP=true as peers, else off. A level that does not
     /// read is warned about and left out, so a typo in the file never stops
-    /// the agent, nor raises its level.
+    /// the agent, nor raises its level. Off under the monitor-only lock.
     pub fn discovery_ceiling(&self) -> DiscoveryLevel {
+        if self.monitor_only() {
+            return DiscoveryLevel::Off;
+        }
+        self.unlocked_discovery_ceiling()
+    }
+
+    /// The ceiling agent.conf's discovery lines give, before the lock.
+    fn unlocked_discovery_ceiling(&self) -> DiscoveryLevel {
         match parse_discovery(self.discovery.as_deref()) {
             Ok(Some(level)) => level,
             Ok(None) => DiscoveryLevel::from_network_map(self.network_map),
@@ -1281,6 +1390,68 @@ mod tests {
         // Strict, like every switch that changes what root allows: a typo
         // stops the agent at startup instead of reading as "on".
         assert!(Config::try_parse_from(["connlog-agent", "--hold-updates", "maybe"]).is_err());
+    }
+
+    #[test]
+    fn monitor_only_is_on_only_when_set_to_true() {
+        let cfg = Config::parse_from(["connlog-agent"]);
+        assert_eq!(cfg.monitor_only, None);
+        assert!(!cfg.monitor_only());
+        for (arg, on) in [
+            // What `install.sh --monitor-only` passes on.
+            ("--monitor-only", true),
+            ("--monitor-only=true", true),
+            ("--monitor-only=on", true),
+            ("--monitor-only=false", false),
+            ("--monitor-only=off", false),
+        ] {
+            let cfg = Config::parse_from(["connlog-agent", arg]);
+            assert_eq!(cfg.monitor_only(), on, "{arg}");
+        }
+        // A lock that read "maybe" as off would be worse than no lock: a
+        // typo stops the agent at startup instead.
+        assert!(Config::try_parse_from(["connlog-agent", "--monitor-only=maybe"]).is_err());
+        // The bare flag takes no value, so it cannot swallow the subcommand.
+        let cfg = Config::parse_from(["connlog-agent", "--monitor-only", "install"]);
+        assert!(cfg.monitor_only());
+        assert_eq!(cfg.command, Some(AgentCommand::Install));
+    }
+
+    /// The lock wins over every line that would let the dashboard do
+    /// something on this host, and says which ones it is overriding.
+    #[test]
+    fn monitor_only_wins_over_every_other_line() {
+        let open = [
+            "connlog-agent",
+            "--allow-remote-reboot",
+            "true",
+            "--checks",
+            "true",
+            "--discovery",
+            "active",
+        ];
+        let cfg = Config::parse_from(open);
+        assert!(cfg.remote_reboot_allowed());
+        assert!(cfg.checks_enabled());
+        assert_eq!(cfg.discovery_ceiling(), DiscoveryLevel::Active);
+        assert!(cfg.overridden_by_monitor_only().is_empty());
+
+        let cfg = Config::parse_from(open.into_iter().chain(["--monitor-only"]));
+        assert!(!cfg.remote_reboot_allowed());
+        assert!(!cfg.checks_enabled());
+        assert_eq!(cfg.discovery_ceiling(), DiscoveryLevel::Off);
+        assert_eq!(
+            cfg.overridden_by_monitor_only(),
+            [
+                "CONNLOG_ALLOW_REMOTE_REBOOT",
+                crate::features::checks::CONF_CHECKS,
+                CONF_DISCOVERY
+            ]
+        );
+
+        // Nothing to override on a host that never opened anything.
+        let cfg = Config::parse_from(["connlog-agent", "--monitor-only"]);
+        assert!(cfg.overridden_by_monitor_only().is_empty());
     }
 
     #[test]

@@ -28,6 +28,10 @@ EnvironmentFile=/etc/connlog/agent.conf
 # boot, root saves that boot's last warnings for the outage report. `-` so a
 # failure never keeps the agent from starting; a no-op unless opted in.
 ExecStartPre=-+/usr/local/bin/connlog-agent collect-postmortem
+# The machine's identity, hashed, for linking it to its management controller
+# when a collector reads that over Redfish: the firmware's UUID and serial
+# number are root's to read. Sent only when the platform asks.
+ExecStartPre=-+/usr/local/bin/connlog-agent collect-system-id
 ExecStart=/usr/local/bin/connlog-agent
 Restart=on-failure
 RestartSec=10
@@ -122,6 +126,10 @@ UMask=0077
 # the new binary cannot refresh the service. The service is started again in
 # every case, so a rejected update never leaves a host silent.
 ExecStopPost=+/bin/bash -c '\
+# Root's lock (CONNLOG_MONITOR_ONLY, features::monitor_only), read the way
+# the reboot setting is below: the markers are writable by the service
+# account, so root decides here whether a removal or a reboot may happen.
+monitor=$$(grep -E "^[[:space:]]*CONNLOG_MONITOR_ONLY=" /etc/connlog/agent.conf 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -dc "[:alnum:]" | tr "[:upper:]" "[:lower:]"); \
 if [ -f /run/connlog/.update_requested ]; then \
     echo "ConnLog: Update marker detected, verifying staged binary..."; \
     if /usr/local/bin/connlog-agent apply-staged-update; then \
@@ -132,13 +140,21 @@ if [ -f /run/connlog/.update_requested ]; then \
     rm -f /run/connlog/.update_requested /run/connlog/connlog-agent-new /run/connlog/connlog-agent-new.sig; \
     systemctl start connlog-agent; \
 elif [ -f /run/connlog/.uninstall_requested ]; then \
-    echo "ConnLog: Uninstall marker detected, performing cleanup..."; \
-    systemctl disable connlog-agent 2>/dev/null || true; \
-    rm -f /etc/systemd/system/connlog-agent.service; \
-    systemctl daemon-reload 2>/dev/null || true; \
-    rm -rf /etc/connlog /var/lib/connlog; \
-    rm -f /usr/local/bin/connlog-agent /usr/local/bin/connlog-agent.old /usr/local/bin/connlog-agent.new; \
-    echo "ConnLog: Agent fully uninstalled."; \
+    if echo "$$monitor" | grep -qxE "true|1|yes|on|y|t"; then \
+        # Only root removes a monitor-only install (`connlog-agent uninstall`,
+        # which does not come through here).
+        rm -f /run/connlog/.uninstall_requested; \
+        echo "ConnLog: This host is monitor only (CONNLOG_MONITOR_ONLY is true); not uninstalling."; \
+        systemctl start --no-block connlog-agent; \
+    else \
+        echo "ConnLog: Uninstall marker detected, performing cleanup..."; \
+        systemctl disable connlog-agent 2>/dev/null || true; \
+        rm -f /etc/systemd/system/connlog-agent.service; \
+        systemctl daemon-reload 2>/dev/null || true; \
+        rm -rf /etc/connlog /var/lib/connlog; \
+        rm -f /usr/local/bin/connlog-agent /usr/local/bin/connlog-agent.old /usr/local/bin/connlog-agent.new; \
+        echo "ConnLog: Agent fully uninstalled."; \
+    fi; \
 elif [ -f /run/connlog/.reboot_requested ]; then \
     rm -f /run/connlog/.reboot_requested; \
     # The marker is writable by the service account, so root re-reads the
@@ -149,7 +165,10 @@ elif [ -f /run/connlog/.reboot_requested ]; then \
     # No line here may start with `;` (so no `case`): systemd reads that as a
     # comment and drops it.
     allow=$$(grep -E "^[[:space:]]*CONNLOG_ALLOW_REMOTE_REBOOT=" /etc/connlog/agent.conf 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -dc "[:alnum:]" | tr "[:upper:]" "[:lower:]"); \
-    if ! echo "$$allow" | grep -qxE "true|1|yes|on|y|t"; then \
+    if echo "$$monitor" | grep -qxE "true|1|yes|on|y|t"; then \
+        echo "ConnLog: This host is monitor only (CONNLOG_MONITOR_ONLY is true); not rebooting."; \
+        systemctl start --no-block connlog-agent; \
+    elif ! echo "$$allow" | grep -qxE "true|1|yes|on|y|t"; then \
         echo "ConnLog: Remote reboot is off on this host (CONNLOG_ALLOW_REMOTE_REBOOT is not true); not rebooting."; \
         systemctl start --no-block connlog-agent; \
     else \
@@ -179,6 +198,7 @@ pub fn install(
     expose_system_info: bool,
     remote_reboot: Option<bool>,
     checks: Option<bool>,
+    monitor_only: Option<bool>,
     network_map: &crate::features::network_map::ConfChoice,
 ) -> Result<()> {
     // Check if running as root
@@ -202,67 +222,98 @@ pub fn install(
 
     // A reinstall keeps the host's existing remote-reboot choice unless this
     // install makes a new one; with neither, the line is left out (off).
-    let remote_reboot = remote_reboot.or_else(existing_conf_remote_reboot);
+    let existing = read_agent_conf();
+    let remote_reboot = remote_reboot.or_else(|| existing.as_deref().and_then(conf_remote_reboot));
     // The same for checks.
     let checks = checks.or_else(|| {
-        read_agent_conf().and_then(|conf| conf_bool(&conf, crate::features::checks::CONF_CHECKS))
+        existing
+            .as_deref()
+            .and_then(|conf| conf_bool(conf, crate::features::checks::CONF_CHECKS))
+    });
+    // The same for the lock. Dropping it here would hand the dashboard back
+    // what root took away, on a reinstall that never mentioned it.
+    let monitor_only = monitor_only.or_else(|| {
+        existing
+            .as_deref()
+            .and_then(|conf| conf_bool(conf, crate::features::monitor_only::CONF_MONITOR_ONLY))
     });
     // The same for the network map: its flag, site, ports and public probes.
-    let network_map = network_map
-        .clone()
-        .or_existing(read_agent_conf().as_deref());
+    let network_map = network_map.clone().or_existing(existing.as_deref());
 
-    // Write config file with token (+ BMC settings if provided)
-    write_config(
-        token,
-        &platform_url,
-        bmc,
-        expose_system_info,
-        remote_reboot,
-        checks,
-        &network_map,
-    )?;
+    // Write config file with token (+ BMC settings if provided); every other
+    // setting the host already had stays.
+    let written = keep_existing(
+        &config_body(
+            token,
+            &platform_url,
+            bmc,
+            expose_system_info,
+            &[
+                ("CONNLOG_ALLOW_REMOTE_REBOOT", remote_reboot),
+                (crate::features::checks::CONF_CHECKS, checks),
+                (
+                    crate::features::monitor_only::CONF_MONITOR_ONLY,
+                    monitor_only,
+                ),
+            ],
+            &network_map,
+        )?,
+        existing.as_deref(),
+    );
+    super::conf::Host::Systemd.write(&written)?;
+    println!("  Wrote config to /etc/connlog/agent.conf (600 root:root)");
     if bmc.is_some() {
         println!("  BMC hardware-health polling configured (iDRAC / iLO / OpenBMC)");
+    } else if conf_value(&written, "CONNLOG_BMC_ENDPOINT").is_some() {
+        println!("  BMC hardware-health polling kept as it was");
     }
 
-    if expose_system_info {
+    if conf_bool(&written, "CONNLOG_EXPOSE_SYSTEM_INFO") == Some(true) {
         println!("  Hostname sharing enabled (CONNLOG_EXPOSE_SYSTEM_INFO=true)");
     }
 
-    if remote_reboot == Some(true) {
-        println!("  Remote reboot allowed (CONNLOG_ALLOW_REMOTE_REBOOT=true)");
-    } else {
+    // Under the lock the three lines below would describe what the file
+    // says, not what the agent does.
+    if monitor_only == Some(true) {
         println!(
-            "  Remote reboot off (to allow it: sudo connlog-agent config enable-remote-reboot)"
+            "  Monitor only (CONNLOG_MONITOR_ONLY=true): reboot, removal, quick actions, discovery and checks from the dashboard are refused"
         );
-    }
-
-    if checks == Some(true) {
-        println!("  Checks on (CONNLOG_CHECKS=true)");
+        println!("    to lift it: sudo connlog-agent config set monitor-only=off");
     } else {
-        println!("  Checks off (to run them: sudo connlog-agent config enable-checks)");
-    }
-
-    let discovery = network_map.discovery.unwrap_or_default();
-    if discovery.network_map() {
-        println!(
-            "  Network map on (CONNLOG_DISCOVERY={})",
-            discovery.as_str()
-        );
-        if let Some(site) = &network_map.site {
-            println!("    site: {site}");
-        }
-        if let Some(ports) = &network_map.ports {
+        if remote_reboot == Some(true) {
+            println!("  Remote reboot allowed (CONNLOG_ALLOW_REMOTE_REBOOT=true)");
+        } else {
             println!(
-                "    extra ports: {}",
-                crate::features::network_map::format_ports(ports)
+                "  Remote reboot off (to allow it: sudo connlog-agent config enable-remote-reboot)"
             );
         }
-    } else {
-        println!(
-            "  Network map off (to map this network from here: sudo connlog-agent config map-network)"
-        );
+
+        if checks == Some(true) {
+            println!("  Checks on (CONNLOG_CHECKS=true)");
+        } else {
+            println!("  Checks off (to run them: sudo connlog-agent config enable-checks)");
+        }
+
+        let discovery = network_map.discovery.unwrap_or_default();
+        if discovery.network_map() {
+            println!(
+                "  Network map on (CONNLOG_DISCOVERY={})",
+                discovery.as_str()
+            );
+            if let Some(site) = &network_map.site {
+                println!("    site: {site}");
+            }
+            if let Some(ports) = &network_map.ports {
+                println!(
+                    "    extra ports: {}",
+                    crate::features::network_map::format_ports(ports)
+                );
+            }
+        } else {
+            println!(
+                "  Network map off (to map this network from here: sudo connlog-agent config map-network)"
+            );
+        }
     }
 
     // Copy binary to /usr/local/bin
@@ -627,15 +678,15 @@ pub(super) fn escape_env_value(s: &str) -> String {
         .replace('`', "\\`")
 }
 
-fn write_config(
+/// The settings an install makes, as `agent.conf` lines.
+fn config_body(
     token: &str,
     platform_url: &str,
     bmc: Option<&crate::features::bmc::BmcConfig>,
     expose_system_info: bool,
-    remote_reboot: Option<bool>,
-    checks: Option<bool>,
+    switches: &[(&str, Option<bool>)],
     network_map: &crate::features::network_map::ConfChoice,
-) -> Result<()> {
+) -> Result<String> {
     validate_env_value("CONNLOG_TOKEN", token)?;
     validate_env_value("CONNLOG_PLATFORM_URL", platform_url)?;
     if let Some(b) = bmc {
@@ -654,15 +705,12 @@ fn write_config(
         config.push_str("CONNLOG_EXPOSE_SYSTEM_INFO=\"true\"\n");
     }
 
-    if let Some(allowed) = remote_reboot {
-        config.push_str(&format!("CONNLOG_ALLOW_REMOTE_REBOOT=\"{allowed}\"\n"));
-    }
-
-    if let Some(enabled) = checks {
-        config.push_str(&format!(
-            "{}=\"{enabled}\"\n",
-            crate::features::checks::CONF_CHECKS
-        ));
+    // A switch this install has no choice for gets no line: off, for all of
+    // them.
+    for (key, choice) in switches {
+        if let Some(on) = choice {
+            config.push_str(&format!("{key}=\"{on}\"\n"));
+        }
     }
 
     // Validated by `ConfChoice` (site and port characters are a closed set),
@@ -687,9 +735,39 @@ fn write_config(
         ));
     }
 
-    super::conf::Host::Systemd.write(&config)?;
-    println!("  Wrote config to /etc/connlog/agent.conf (600 root:root)");
-    Ok(())
+    Ok(config)
+}
+
+/// The key a line of an EnvironmentFile sets, if it sets one.
+fn conf_key(line: &str) -> Option<&str> {
+    let (key, _) = line.trim().split_once('=')?;
+    let key = key.trim();
+    (!key.is_empty() && !key.starts_with('#')).then_some(key)
+}
+
+/// `written`, then every line of `existing` that sets a key `written` does
+/// not (Q.20). Running the install command again changes what it was told
+/// to and keeps the rest: hostname sharing, a BMC, post-mortem sharing, a
+/// collector, any setting made with `config` since, as remote reboot,
+/// checks and the network map already were. A kept line is copied as it
+/// was, since it was written escaped.
+fn keep_existing(written: &str, existing: Option<&str>) -> String {
+    let Some(existing) = existing else {
+        return written.to_string();
+    };
+    let set: std::collections::HashSet<&str> = written.lines().filter_map(conf_key).collect();
+    let mut config = written.to_string();
+    for line in existing.lines() {
+        let kept = match conf_key(line) {
+            Some(key) => !set.contains(key),
+            None => !line.trim().is_empty(),
+        };
+        if kept {
+            config.push_str(line);
+            config.push('\n');
+        }
+    }
+    config
 }
 
 /// Create `/etc/connlog/agent.conf` if missing, turn hostname sharing on or
@@ -784,12 +862,6 @@ pub fn set_network_map(choice: &crate::features::network_map::ConfChoice) -> Res
 }
 
 const AGENT_CONF_PATH: &str = "/etc/connlog/agent.conf";
-
-/// The explicit remote-reboot choice in the installed `agent.conf`, if any.
-/// Unreadable or missing means no choice (off).
-fn existing_conf_remote_reboot() -> Option<bool> {
-    read_agent_conf().and_then(|conf| conf_remote_reboot(&conf))
-}
 
 /// The reading the systemd hook's `grep` makes of the same file (see
 /// `SYSTEMD_SERVICE`): the last assignment wins, as it does for systemd.
@@ -1080,6 +1152,55 @@ mod tests {
     }
 
     #[test]
+    fn a_reinstall_keeps_every_setting_it_does_not_make() {
+        let existing = concat!(
+            "CONNLOG_TOKEN=\"agent_old\"\n",
+            "CONNLOG_PLATFORM_URL=\"https://connlog.com\"\n",
+            "CONNLOG_EXPOSE_SYSTEM_INFO=\"true\"\n",
+            "CONNLOG_SHARE_POSTMORTEM=\"true\"\n",
+            "CONNLOG_COLLECTOR=\"true\"\n",
+            "# a note the owner left\n",
+            "\n",
+            "CONNLOG_BMC_ENDPOINT=\"https://10.0.0.5\"\n",
+            "CONNLOG_BMC_PASSWORD=\"p\\\"w\"\n",
+        );
+        let written = "CONNLOG_TOKEN=\"agent_new\"\nCONNLOG_PLATFORM_URL=\"https://connlog.com\"\n";
+        let config = keep_existing(written, Some(existing));
+        assert!(config.starts_with(written));
+        assert_eq!(
+            conf_value(&config, "CONNLOG_TOKEN").as_deref(),
+            Some("agent_new")
+        );
+        assert_eq!(config.matches("CONNLOG_TOKEN=").count(), 1);
+        assert_eq!(config.matches("CONNLOG_PLATFORM_URL=").count(), 1);
+        for key in [
+            "CONNLOG_EXPOSE_SYSTEM_INFO",
+            "CONNLOG_SHARE_POSTMORTEM",
+            "CONNLOG_COLLECTOR",
+        ] {
+            assert_eq!(conf_bool(&config, key), Some(true), "{key}");
+        }
+        // Copied as it was written, escapes and all.
+        assert!(config.contains("CONNLOG_BMC_PASSWORD=\"p\\\"w\"\n"));
+        assert_eq!(
+            conf_value(&config, "CONNLOG_BMC_PASSWORD").as_deref(),
+            Some("p\"w")
+        );
+        assert!(config.contains("# a note the owner left\n"));
+        assert!(!config.contains("\n\n"), "blank lines are not carried");
+    }
+
+    #[test]
+    fn a_reinstall_that_sets_a_key_replaces_it() {
+        let existing =
+            "CONNLOG_BMC_ENDPOINT=\"https://old\"\nCONNLOG_EXPOSE_SYSTEM_INFO=\"false\"\n";
+        let written = "CONNLOG_EXPOSE_SYSTEM_INFO=\"true\"\nCONNLOG_BMC_ENDPOINT=\"https://new\"\n";
+        let config = keep_existing(written, Some(existing));
+        assert_eq!(config, written);
+        assert_eq!(keep_existing(written, None), written);
+    }
+
+    #[test]
     fn conf_remote_reboot_reading() {
         for (conf, expected) in [
             ("", None),
@@ -1159,10 +1280,24 @@ mod tests {
     struct HookRun {
         calls: Vec<String>,
         marker_left: bool,
+        /// Whether agent.conf survived: the removal branch deletes its directory.
+        conf_left: bool,
     }
 
     #[cfg(target_os = "linux")]
     fn run_reboot_hook(conf: Option<&str>, reboot_exit: u8, systemd_run_exit: u8) -> HookRun {
+        run_hook(".reboot_requested", conf, reboot_exit, systemd_run_exit)
+    }
+
+    /// Run the hook with `marker` present. Every path it could touch is moved
+    /// under a scratch directory, so the removal branch deletes nothing real.
+    #[cfg(target_os = "linux")]
+    fn run_hook(
+        marker: &str,
+        conf: Option<&str>,
+        reboot_exit: u8,
+        systemd_run_exit: u8,
+    ) -> HookRun {
         use std::sync::atomic::{AtomicU32, Ordering};
         static RUN: AtomicU32 = AtomicU32::new(0);
         let root = std::env::temp_dir().join(format!(
@@ -1171,10 +1306,11 @@ mod tests {
             RUN.fetch_add(1, Ordering::SeqCst)
         ));
         let (run, etc, bin) = (root.join("run"), root.join("etc"), root.join("bin"));
-        for dir in [&run, &etc, &bin] {
+        let (state, installed, units) = (root.join("state"), root.join("sbin"), root.join("units"));
+        for dir in [&run, &etc, &bin, &state, &installed, &units] {
             fs::create_dir_all(dir).unwrap();
         }
-        fs::write(run.join(".reboot_requested"), "test").unwrap();
+        fs::write(run.join(marker), "test").unwrap();
         if let Some(conf) = conf {
             fs::write(etc.join("agent.conf"), conf).unwrap();
         }
@@ -1194,7 +1330,18 @@ mod tests {
 
         let script = exec_stop_post_script()
             .replace("/run/connlog", &run.display().to_string())
-            .replace("/etc/connlog", &etc.display().to_string());
+            .replace("/etc/connlog", &etc.display().to_string())
+            .replace("/var/lib/connlog", &state.display().to_string())
+            .replace("/usr/local/bin", &installed.display().to_string())
+            .replace("/etc/systemd/system", &units.display().to_string());
+        for real in [
+            "/var/lib/connlog",
+            "/usr/local/bin",
+            "/etc/systemd",
+            "/etc/connlog",
+        ] {
+            assert!(!script.contains(real), "the hook would touch {real}");
+        }
         let status = Command::new("/bin/bash")
             .arg("-c")
             .arg(&script)
@@ -1209,7 +1356,8 @@ mod tests {
                 .lines()
                 .map(str::to_string)
                 .collect(),
-            marker_left: run.join(".reboot_requested").exists(),
+            marker_left: run.join(marker).exists(),
+            conf_left: etc.join("agent.conf").exists(),
         };
         let _ = fs::remove_dir_all(&root);
         result
@@ -1279,6 +1427,85 @@ mod tests {
         assert_eq!(run.calls.len(), 3, "{:?}", run.calls);
         assert_eq!(run.calls[2], "systemctl start --no-block connlog-agent");
     }
+
+    /// Root's lock wins over the reboot setting: with both lines true the
+    /// hook starts the agent again and reboots nothing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reboot_hook_refuses_on_a_monitor_only_host() {
+        for lock in MONITOR_ONLY_ON {
+            let conf = format!("{ALLOWS_REBOOT}{lock}");
+            let run = run_reboot_hook(Some(&conf), 0, 0);
+            assert_eq!(
+                run.calls,
+                ["systemctl start --no-block connlog-agent"],
+                "{conf:?}"
+            );
+            assert!(!run.marker_left);
+            assert_eq!(
+                conf_bool(&conf, crate::features::monitor_only::CONF_MONITOR_ONLY),
+                Some(true),
+                "the agent and the hook must read {conf:?} the same way"
+            );
+        }
+        // A lock that is off, unreadable or lifted later in the file does
+        // not stand in the way of a reboot the host allows.
+        for lock in MONITOR_ONLY_OFF {
+            let conf = format!("{ALLOWS_REBOOT}{lock}");
+            let run = run_reboot_hook(Some(&conf), 0, 0);
+            assert_eq!(run.calls, ["systemctl reboot --no-block"], "{conf:?}");
+            assert_ne!(
+                conf_bool(&conf, crate::features::monitor_only::CONF_MONITOR_ONLY),
+                Some(true),
+                "the agent and the hook must read {conf:?} the same way"
+            );
+        }
+    }
+
+    /// The uninstall marker is writable by the service account. On a
+    /// monitor-only host the hook drops it, keeps every file and starts the
+    /// agent again; elsewhere it removes the install as before.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn uninstall_hook_refuses_on_a_monitor_only_host() {
+        for lock in MONITOR_ONLY_ON {
+            let run = run_hook(".uninstall_requested", Some(lock), 0, 0);
+            assert_eq!(
+                run.calls,
+                ["systemctl start --no-block connlog-agent"],
+                "{lock:?}"
+            );
+            assert!(!run.marker_left, "{lock:?}");
+            assert!(run.conf_left, "{lock:?}: the install must be kept");
+        }
+        for conf in MONITOR_ONLY_OFF.iter().copied().map(Some).chain([None]) {
+            let run = run_hook(".uninstall_requested", conf, 0, 0);
+            assert_eq!(
+                run.calls,
+                ["systemctl disable connlog-agent", "systemctl daemon-reload"],
+                "{conf:?}"
+            );
+            assert!(!run.conf_left, "{conf:?}: the install must be removed");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    const MONITOR_ONLY_ON: [&str; 4] = [
+        "CONNLOG_MONITOR_ONLY=\"true\"\n",
+        "CONNLOG_MONITOR_ONLY=1\n",
+        "  CONNLOG_MONITOR_ONLY=\"ON\"  \n",
+        // The last assignment wins.
+        "CONNLOG_MONITOR_ONLY=false\nCONNLOG_MONITOR_ONLY=true\n",
+    ];
+
+    #[cfg(target_os = "linux")]
+    const MONITOR_ONLY_OFF: [&str; 5] = [
+        "CONNLOG_TOKEN=\"t\"\n",
+        "CONNLOG_MONITOR_ONLY=\"false\"\n",
+        "CONNLOG_MONITOR_ONLY=maybe\n",
+        "CONNLOG_MONITOR_ONLY=\n",
+        "CONNLOG_MONITOR_ONLY=true\nCONNLOG_MONITOR_ONLY=\"false\"\n",
+    ];
 
     // ── SYSTEMD_SERVICE invariants ──────────────────────────────
     //

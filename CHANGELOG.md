@@ -6,6 +6,150 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.35.0] — 2026-12-06
+
+### Added
+
+- **Docker containers, opt-in** (roadmap M.8): `sudo connlog-agent config
+  set docker=on` (agent.conf `CONNLOG_DOCKER`, off by default) has the
+  agent read the Docker Engine at `/var/run/docker.sock` every minute, with
+  `GET` alone on three paths: the container list, each named container's
+  restart count and its one-shot stats. It sends `docker.containers` by
+  state (running, restarting, paused, stopped) and, for up to 16 containers
+  by name (restarting, then running, then the rest), whether each runs,
+  its restarts since the minute before, its CPU as a percent of the host's
+  and its memory less the page cache it can give back, as `docker stats`
+  counts it. Never an image, a command, an environment or a log. The
+  socket answers only root and the `docker` group, which can control every
+  container and so is root on the host: the agent never adds itself to it.
+  The administrator does (`sudo usermod -aG docker connlog-agent`, then a
+  restart), and until then the journal says so once. Every Docker series
+  goes only within the host's budget, ahead of the process counts. A
+  minute's reading stops asking for stats after 15 seconds, for a daemon
+  older than API 1.41 that ignores `one-shot`.
+
+- **Watched units** (roadmap M.7): `sudo connlog-agent config set
+  watch-units=nginx,postgresql` (agent.conf `CONNLOG_WATCH_UNITS`, at most
+  8; a name without a suffix is a `.service`) has the agent ask `systemctl
+  show` every minute whether each unit runs and how many times systemd
+  restarted it, sent as `systemd.unit_active` and
+  `systemd.unit_restarts`. A unit in a crash loop, waiting to be
+  restarted, reads as not running. ConnLog opens an incident while one is
+  not running, as it now does while any unit is failed. The states always
+  go; the restarts only within the host's budget, ahead of the process
+  counts. The setting is in the menu, `config check` and `config show`; a
+  name the agent cannot watch is refused by `config set` and left out at
+  startup with one warning.
+
+- **Processes, open files and TCP connections, every minute** (roadmap
+  M.6). The extended-metrics upload now carries `proc.count` (the numbered
+  directories in `/proc`), `fd.allocated` (the file handles in use, from
+  `/proc/sys/fs/file-nr`) and `tcp.connections` per state (`established`,
+  `time_wait`, `close_wait`, IPv4 and IPv6 together, from
+  `/proc/net/tcp{,6}`), all readable without privilege. They go last and
+  only while the upload holds fewer than 74 series, the most a server's
+  storage budget takes, so a host that already sends every interface,
+  mount, device, sensor and pool leaves some or all of them out.
+
+- **A firewall's interfaces as series, every minute** (roadmap N.13). On
+  FreeBSD, so on pfSense and OPNsense, the extended-metrics uploader now
+  runs with its network source alone: bytes and errors a second per
+  interface, read from the link-level `if_data` that `getifaddrs` gives
+  each one, under the same names as on Linux (`net.*`). Its loopback, pf's
+  `pflog*` and `pfsync*`, IPsec's `enc0` and jails' `epair*` are left out;
+  NICs, VLANs, laggs, bridges and VPN interfaces stay. The other sources
+  stay Linux-only.
+
+- **A switch's interfaces as series, every minute** (roadmap N.1). A
+  collector reads each SNMP integration's IF-MIB counters once a minute, on
+  a thread of its own beside the five-minute report, and posts one upload
+  per switch to `POST /api/agents/metrics` with `integration` naming it: per
+  interface (at most 64, those up or that have carried traffic first), its
+  state (`if.up`) and, while it is up, bytes in and out per second, errors
+  and discards per second, and its utilisation against `ifHighSpeed`. The
+  rates are worked out on the collector; a switch whose `sysUpTime` went
+  back restarted and sends no rate that minute, and the 32-bit octet
+  counters are read only where the 64-bit ones are missing.
+
+- **A server's management controller over Redfish, read by a collector**
+  (`integration add NAME --kind redfish --url https://… --user …`): Dell
+  iDRAC, HPE iLO, OpenBMC and any other controller that speaks Redfish. It
+  reads which computer the controller manages (its model, whether it is on,
+  and its health), the controller's own model and firmware, and the health
+  of the drives, volumes, RAID controllers, fans, temperatures and power
+  supplies it watches, with the same walk and the same keys as the on-host
+  BMC poller. Read-only, HTTP basic authentication, the controller's
+  certificate pinned like any other integration's; a document that points
+  off the controller is never followed. A drive's serial number goes only
+  while the workspace collects device names. One integration per
+  controller.
+- **The host's hardware identity, hashed.** The firmware's system UUID (in
+  both byte orders) and serial number, each as a keyed SHA-256, never the
+  value, so the platform can tell which server a controller manages. On
+  Linux they are root's files: the unit's new `ExecStartPre=-+` step
+  (`connlog-agent collect-system-id`) writes the hashes to the state
+  directory, and the agent sends them (`X-System-Ids`) only on the heartbeat
+  after the platform asks, which it does only while its workspace reads a
+  controller over Redfish. FreeBSD sends the UUID only. A placeholder the
+  firmware leaves (all zeros, "To Be Filled By O.E.M.") is no id.
+- **A BMC's power readings.** Each power supply's input
+  (`PowerInputWatts`, as `power_input_watts`) and, where the controller
+  manages one computer, what that computer draws (the chassis's
+  `PowerControl` `PowerConsumedWatts`, as the system part's
+  `power_consumed_watts`), on the BMC poller and the collector alike. The
+  platform keeps them, the temperatures and the fan speeds as series.
+- **The agent's own panics, reported.** A panic hook keeps the newest panic
+  in the state directory (`last-panic.json`, readable by the service
+  account alone) and counts the ones before it, including those a
+  collector caught and recovered from. On the next heartbeat that gets
+  through the agent posts it to `POST /api/agents/panic`, and the platform
+  sends it to its error tracking. Only what is compiled into the binary:
+  where in its source it panicked, its version and thread, and the message
+  only when the message is fixed text in the code; a message formatted at
+  run time could hold a value from the host, and is sent as `null`. Kept
+  while the platform is out of reach or busy (5xx, 429), dropped once it
+  has answered.
+
+### Changed
+
+- A collector reads up to four integrations at once, so sixteen slow
+  controllers fit in one heartbeat's report.
+- `integration --help` and `integration add --help` quote
+  `'connlog@pve!collector'` in their examples: unquoted, an interactive bash
+  or zsh read `!collector` as a history expansion.
+
+### Fixed
+
+- **Running the install command again keeps the host's settings** (roadmap
+  Q.20). A reinstall used to write `agent.conf` afresh with only what the
+  command named, so a host lost its hostname sharing, its BMC, its
+  post-mortem sharing, its collector role and any other setting made with
+  `config` since. It now writes what the command makes and keeps every
+  other line as it was, as it already did for remote reboot, checks and
+  the network map.
+
+## [1.34.0] — 2026-12-06
+
+### Added
+
+- **Monitor only: root can lock the agent so that it only reports.** `sudo
+  connlog-agent config set monitor-only=on`, or `install --monitor-only`
+  (`CONNLOG_MONITOR_ONLY=true` in agent.conf), and the agent refuses
+  everything the dashboard could ask of the host, whatever the other
+  settings say: a reboot (as if `CONNLOG_ALLOW_REMOTE_REBOOT` were off), its
+  own removal (a remote uninstall is never counted, and after HTTP 410 the
+  install stays and the agent asks again every five minutes), local dashboard
+  actions (none is published, polled for or run), discovery (the ceiling is
+  `off`) and checks. Readings, the flight recorder, signed updates and what
+  root set up to be read from the host (hostname, crash reports, a BMC,
+  integrations) continue. Off by default. Only root on the host lifts it or
+  removes the agent (`sudo connlog-agent uninstall`); the platform cannot set
+  or lift it. The root-side hook reads the same line before it removes or
+  reboots anything, so a compromised agent process cannot get round it by
+  writing the marker files. The agent logs which lines it is ignoring and
+  reports the lock as `X-Monitor-Only`. A reinstall keeps it. The setting is
+  in the menu (`sudo connlog-agent`).
+
 ## [1.33.1] — 2026-12-03
 
 ### Fixed

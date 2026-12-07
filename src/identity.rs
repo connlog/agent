@@ -67,6 +67,13 @@ fn read_raw_machine_id() -> Option<String> {
     (!is_zero).then_some(raw)
 }
 
+/// The firmware's system UUID as FreeBSD keeps it (`kern.hostuuid`), for
+/// `features::system_id`; `None` when absent or all zero.
+#[cfg(target_os = "freebsd")]
+pub fn hostuuid() -> Option<String> {
+    read_raw_machine_id()
+}
+
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 fn read_raw_machine_id() -> Option<String> {
     None

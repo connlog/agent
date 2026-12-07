@@ -97,6 +97,7 @@ const SHOWN: &[&str] = &[
     "remote-reboot",
     "postmortem",
     "hold-updates",
+    "monitor-only",
     "discovery",
     "network-site",
     "network-map-ports",
@@ -104,6 +105,8 @@ const SHOWN: &[&str] = &[
     "sweep-routed",
     "checks",
     "collector",
+    "watch-units",
+    "docker",
 ];
 const BMC: [&str; 4] = [
     "bmc-endpoint",

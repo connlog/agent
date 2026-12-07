@@ -1,4 +1,4 @@
-//! The network map on this host (docs/topology/PLAN.md): its settings and
+//! The network map on this host (apps/web/src/features/topology/README.md): its settings and
 //! the thread that keeps the platform's copy of the inventory current.
 //!
 //! Everything here is off unless the root-only `/etc/connlog/agent.conf`

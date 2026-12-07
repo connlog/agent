@@ -5,7 +5,7 @@
 # KEYWORD: shutdown
 #
 # The ConnLog agent on FreeBSD: OPNsense, pfSense or plain FreeBSD
-# (docs/topology/PLAN.md, T13.5d). Turn it on in /etc/rc.conf.d/connlog_agent
+# (apps/web/src/features/topology/README.md, T13.5d). Turn it on in /etc/rc.conf.d/connlog_agent
 # (install.sh writes it):
 #
 #   connlog_agent_enable="YES"

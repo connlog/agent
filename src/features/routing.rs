@@ -1,5 +1,5 @@
 //! FreeBSD's routing tables, for what the passive discovery level reads on a
-//! firewall (docs/topology/PLAN.md, T13.5b): OPNsense and pfSense run on
+//! firewall (apps/web/src/features/topology/README.md, T13.5b): OPNsense and pfSense run on
 //! FreeBSD, which has no netlink and no `/proc/net`.
 //!
 //! One `sysctl` each, unprivileged and read-only, the calls `arp -an`,

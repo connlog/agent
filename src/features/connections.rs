@@ -1,4 +1,4 @@
-//! Observed connections (docs/topology/PLAN.md, T11.1): who this host talks
+//! Observed connections (apps/web/src/features/topology/README.md, T11.1): who this host talks
 //! to, from its established TCP sockets in `/proc/net/tcp{,6}`, aggregated
 //! per peer address, port and direction. Sent with the inventory, and only
 //! when the platform asks for them (`connections` on a heartbeat answer).

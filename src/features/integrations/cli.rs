@@ -9,8 +9,8 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 
 use super::{
-    https, load_all, opnsense, parse_snmp_url, pinning, proxmox, proxmox_local, read_one, snmp,
-    switch, valid_name, valid_url, Access, Integration, Kind, State, DIR,
+    https, load_all, opnsense, parse_snmp_url, pinning, proxmox, proxmox_local, read_one, redfish,
+    snmp, switch, valid_name, valid_url, Access, Integration, Kind, State, DIR,
 };
 use crate::config::IntegrationCommand;
 
@@ -42,6 +42,7 @@ pub fn run(command: IntegrationCommand, collector: bool) -> Result<()> {
             let kind = match kind.as_str() {
                 "snmp" => Kind::Snmp,
                 "opnsense" => Kind::Opnsense,
+                "redfish" => Kind::Redfish,
                 _ => Kind::Proxmox,
             };
             if local {
@@ -53,6 +54,14 @@ pub fn run(command: IntegrationCommand, collector: bool) -> Result<()> {
             let url = url.context("--url: the address is needed")?;
             let access = match kind {
                 Kind::Snmp => snmp_access(&url, snmp_version.as_deref(), user, &auth, no_privacy)?,
+                // A controller's account is a user and a password.
+                Kind::Redfish => https_access(
+                    kind,
+                    &url,
+                    user.as_deref(),
+                    fingerprint.as_deref(),
+                    system_trust,
+                )?,
                 _ => https_access(
                     kind,
                     &url,
@@ -69,7 +78,8 @@ pub fn run(command: IntegrationCommand, collector: bool) -> Result<()> {
     }
 }
 
-/// Proxmox or OPNsense: the URL checked, the certificate pinned, the secret read.
+/// Proxmox, OPNsense or a management controller: the URL checked, the
+/// certificate pinned, the secret read.
 fn https_access(
     kind: Kind,
     url: &str,
@@ -83,6 +93,7 @@ fn https_access(
     }
     let token_id = token_id.context(match kind {
         Kind::Opnsense => "--key: the API key is needed",
+        Kind::Redfish => "--user: the controller's user is needed",
         _ => "--token-id: the token's id is needed",
     })?;
     check_id(kind, token_id)?;
@@ -96,6 +107,7 @@ fn https_access(
     };
     let token_secret = read_secret(match kind {
         Kind::Opnsense => "API secret: ",
+        Kind::Redfish => "Password: ",
         _ => "Token secret: ",
     })?;
     Ok(Access::Https {
@@ -242,6 +254,7 @@ fn check_id(kind: Kind, id: &str) -> Result<()> {
             bail!("--token-id: expected user@realm!tokenname")
         }
         Kind::Opnsense if !one_word => bail!("--key: expected the API key, one word"),
+        Kind::Redfish if !one_word => bail!("--user: expected the controller's user, one word"),
         _ => Ok(()),
     }
 }
@@ -251,7 +264,7 @@ fn trust_presented(url: &str) -> Result<pinning::Fingerprint> {
     let presented = https::presented_fingerprint(&format!("{url}/"))
         .context("Could not reach the device to read its certificate")?;
     println!(
-        "Its certificate has the SHA-256 fingerprint\n  {}\nCheck it on the device (Proxmox: the node → System → Certificates; OPNsense: System → Trust → Certificates) before trusting it.",
+        "Its certificate has the SHA-256 fingerprint\n  {}\nCheck it on the device (Proxmox: the node → System → Certificates; OPNsense: System → Trust → Certificates; iDRAC: iDRAC Settings → Services → Web Server; iLO: Security → SSL Certificate) before trusting it.",
         pinning::format(&presented)
     );
     if !std::io::stdin().is_terminal() {
@@ -274,6 +287,49 @@ fn summary_of(state: &State) -> Option<String> {
         .map(summary)
         .or_else(|| state.opnsense.as_ref().map(firewall_summary))
         .or_else(|| state.switch.as_ref().map(switch_summary))
+        .or_else(|| state.redfish.as_ref().map(controller_summary))
+}
+
+/// "PowerEdge R650, on, 14 parts (1 not OK), controller 14G Monolithic 7.00.00.171".
+fn controller_summary(report: &redfish::Report) -> String {
+    let system = report.systems.first();
+    let mut line = system
+        .and_then(|s| s.model.clone())
+        .unwrap_or_else(|| "A computer".into());
+    if let Some(power) = system.and_then(|s| s.power_state) {
+        line.push_str(&format!(", {power}"));
+    }
+    if report.systems.len() > 1 {
+        line.push_str(&format!(" (and {} more)", report.systems.len() - 1));
+    }
+    let unhealthy = report
+        .components
+        .iter()
+        .filter(|c| c.health != crate::features::bmc::Health::Ok || c.failure_predicted)
+        .count();
+    line.push_str(&format!(
+        ", {}",
+        plural(report.components.len(), "part", "parts")
+    ));
+    if unhealthy > 0 {
+        line.push_str(&format!(" ({unhealthy} not OK)"));
+    }
+    if let Some(controller) = &report.controller {
+        let words: Vec<&str> = [&controller.model, &controller.firmware]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        if !words.is_empty() {
+            line.push_str(&format!(", controller {}", words.join(" ")));
+        }
+    }
+    if system.is_some_and(|s| s.ids.is_empty()) {
+        line.push_str(
+            "; it does not say which machine it is, so ConnLog cannot link it to a server",
+        );
+    }
+    line
 }
 
 /// "sw-core: 48 ports (31 up), 6 VLANs, 2 LLDP neighbours, 214 MAC addresses".
@@ -559,5 +615,7 @@ mod tests {
         assert!(check_id(Kind::Proxmox, "w86XNZob").is_err());
         assert!(check_id(Kind::Opnsense, "w86XNZob").is_ok());
         assert!(check_id(Kind::Opnsense, "two words").is_err());
+        assert!(check_id(Kind::Redfish, "connlog").is_ok());
+        assert!(check_id(Kind::Redfish, "").is_err());
     }
 }

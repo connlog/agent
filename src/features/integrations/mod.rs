@@ -1,7 +1,8 @@
-//! Integrations (docs/topology/PLAN.md, Phase 10, Tier 1): a host made a
+//! Integrations (apps/web/src/features/topology/README.md, Phase 10, Tier 1): a host made a
 //! collector (`CONNLOG_COLLECTOR=true`, root's choice) reads the customer's
 //! own equipment and reports it to ConnLog: Proxmox VE (T10.1), OPNsense
-//! (T10.2), and switches and routers over SNMP (T10.3).
+//! (T10.2), switches and routers over SNMP (T10.3), and servers'
+//! management controllers over Redfish (roadmap O.1).
 //!
 //! Each integration is a file in `/etc/connlog/integrations.d/`, written by
 //! `connlog-agent integration add` as root, owned `root:connlog-agent`, mode
@@ -11,15 +12,19 @@
 //!
 //! Nothing is read until the platform asks for reports on a heartbeat
 //! (`integrations: true`), and then every five minutes, on a thread of its
-//! own so an integration that hangs never delays a heartbeat.
+//! own so an integration that hangs never delays a heartbeat. A switch's
+//! interface counters are read every minute on another (`interfaces`, N.1),
+//! so a slow five-minute read never holds them up.
 
 pub mod cli;
 pub mod https;
+pub mod interfaces;
 pub mod opnsense;
 pub mod pinning;
 pub mod proxmox;
 pub mod proxmox_local;
 pub mod proxmox_storage;
+pub mod redfish;
 pub mod snmp;
 pub mod switch;
 pub mod values;
@@ -46,6 +51,11 @@ pub const MAX: usize = 16;
 pub const PATH: &str = "/api/agents/integrations";
 pub const CONTENT_TYPE: &str = "application/vnd.connlog.integrations.v1+json";
 const INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// A switch's interfaces are read this often (N.1).
+const INTERFACES_INTERVAL: Duration = Duration::from_secs(60);
+/// Integrations read at once: a controller can take half a minute to walk,
+/// and sixteen of them one after another would outrun the interval.
+const AT_ONCE: usize = 4;
 
 /// Why an integration read nothing: `INTEGRATION_ERRORS` in the protocol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -78,6 +88,10 @@ impl Failure {
                 "the user, its passwords or its security level were refused"
             }
             (Self::Forbidden, Kind::Snmp) => "the community's or user's view does not cover this",
+            (Self::Auth, Kind::Redfish) => "the user or its password was refused",
+            (Self::Forbidden, Kind::Redfish) => {
+                "the account cannot read this (give it the ReadOnly role)"
+            }
             (failure, _) => failure.words(),
         }
     }
@@ -103,6 +117,7 @@ pub enum Kind {
     Proxmox,
     Opnsense,
     Snmp,
+    Redfish,
 }
 
 impl Kind {
@@ -111,6 +126,7 @@ impl Kind {
             Self::Proxmox => "proxmox",
             Self::Opnsense => "opnsense",
             Self::Snmp => "snmp",
+            Self::Redfish => "redfish",
         }
     }
 }
@@ -126,8 +142,9 @@ pub struct Integration {
 /// How the collector reaches the device, and the credentials it uses.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Access {
-    /// Proxmox and OPNsense: an HTTPS API. `token_id` and `token_secret`
-    /// are Proxmox's token and OPNsense's API key and secret.
+    /// Proxmox, OPNsense and Redfish: an HTTPS API. `token_id` and
+    /// `token_secret` are Proxmox's token, OPNsense's API key and secret,
+    /// and a management controller's user and password.
     Https {
         url: String,
         token_id: String,
@@ -372,11 +389,12 @@ impl Integration {
             Some("proxmox") => Kind::Proxmox,
             Some("opnsense") => Kind::Opnsense,
             Some("snmp") => Kind::Snmp,
-            _ => return Err("kind: expected proxmox, opnsense or snmp".into()),
+            Some("redfish") => Kind::Redfish,
+            _ => return Err("kind: expected proxmox, opnsense, snmp or redfish".into()),
         };
         let access = match kind {
             Kind::Snmp => Access::parse_snmp(&get)?,
-            Kind::Proxmox | Kind::Opnsense => Access::parse_https(&get)?,
+            Kind::Proxmox | Kind::Opnsense | Kind::Redfish => Access::parse_https(&get)?,
         };
         Ok(Self {
             name: name.to_string(),
@@ -431,6 +449,8 @@ pub struct State {
     pub opnsense: Option<opnsense::Report>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub switch: Option<switch::Report>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redfish: Option<redfish::Report>,
 }
 
 #[derive(Debug, Serialize)]
@@ -457,6 +477,7 @@ pub fn read_one(integration: &Integration, names: bool) -> State {
         proxmox: None,
         opnsense: None,
         switch: None,
+        redfish: None,
     };
     let read = match &integration.access {
         Access::Https {
@@ -468,6 +489,9 @@ pub fn read_one(integration: &Integration, names: bool) -> State {
             Kind::Opnsense => opnsense::HttpApi::new(url, id, secret, *pin)
                 .and_then(|api| opnsense::read(&api, names))
                 .map(|report| state.opnsense = Some(report)),
+            Kind::Redfish => redfish::HttpApi::new(url, id, secret, *pin)
+                .and_then(|api| redfish::read(&api, names))
+                .map(|report| state.redfish = Some(report)),
             _ => proxmox::HttpApi::new(url, id, secret, *pin)
                 .and_then(|api| proxmox::read(&api, unix_now()))
                 .map(|report| state.proxmox = Some(report)),
@@ -487,10 +511,38 @@ pub fn read_one(integration: &Integration, names: bool) -> State {
     state
 }
 
+/// Every integration read, `AT_ONCE` at a time, in their order.
 pub fn read_all(integrations: &[Integration], names: bool) -> Report {
+    let mut states = Vec::with_capacity(integrations.len());
+    for batch in integrations.chunks(AT_ONCE) {
+        let read: Vec<State> = std::thread::scope(|scope| {
+            let running: Vec<_> = batch
+                .iter()
+                .map(|i| scope.spawn(move || read_one(i, names)))
+                .collect();
+            running
+                .into_iter()
+                .zip(batch)
+                .map(|(thread, i)| {
+                    // A read that panicked says nothing it could not say
+                    // anyway: the device answered with what it cannot read.
+                    thread.join().unwrap_or_else(|_| State {
+                        name: i.name.clone(),
+                        kind: i.kind,
+                        error: Some(Failure::Invalid),
+                        proxmox: None,
+                        opnsense: None,
+                        switch: None,
+                        redfish: None,
+                    })
+                })
+                .collect()
+        });
+        states.extend(read);
+    }
     Report {
         version: 1,
-        integrations: integrations.iter().map(|i| read_one(i, names)).collect(),
+        integrations: states,
     }
 }
 
@@ -511,6 +563,12 @@ impl Integrations {
             };
         }
         let granted = Arc::new(AtomicBool::new(false));
+        start_interfaces(
+            Arc::clone(&granted),
+            base_url.clone(),
+            token.clone(),
+            Arc::clone(&stop),
+        );
         let flag = Arc::clone(&granted);
         let named = Arc::clone(&names);
         let started = std::thread::Builder::new()
@@ -565,6 +623,105 @@ impl Integrations {
             flag.store(granted, Ordering::SeqCst);
         }
         self.names.store(granted && names, Ordering::SeqCst);
+    }
+}
+
+/// The switches' interfaces, every minute while the platform takes reports:
+/// one upload per switch, each switch read `AT_ONCE` at a time. A switch that
+/// does not answer sends nothing that minute and starts its rates again.
+fn start_interfaces(
+    granted: Arc<AtomicBool>,
+    base_url: String,
+    token: String,
+    stop: Arc<AtomicBool>,
+) {
+    let spawned = std::thread::Builder::new()
+        .name("interfaces".into())
+        .spawn(move || {
+            let client = match crate::http::ApiClient::new(base_url, token) {
+                Ok(client) => client,
+                Err(e) => {
+                    log::warn!("Interface counters are off: no HTTP client ({e})");
+                    return;
+                }
+            };
+            let mut rates = interfaces::Rates::default();
+            let mut last: Option<Instant> = None;
+            while !stop.load(Ordering::SeqCst) {
+                let due = last.is_none_or(|at| at.elapsed() >= INTERFACES_INTERVAL);
+                if granted.load(Ordering::SeqCst) && due {
+                    last = Some(Instant::now());
+                    let switches: Vec<Integration> = load_all(Path::new(DIR))
+                        .into_iter()
+                        .filter(|i| i.kind == Kind::Snmp)
+                        .collect();
+                    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        upload_interfaces(&client, &switches, &mut rates)
+                    }));
+                    if read.is_err() {
+                        log::warn!("Reading the switches' interfaces panicked; skipped");
+                        rates = interfaces::Rates::default();
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        });
+    if let Err(e) = spawned {
+        log::warn!("Interface counters are off: could not start their thread ({e})");
+    }
+}
+
+/// One switch's interfaces, read now.
+fn read_interfaces(integration: &Integration) -> Result<interfaces::Reading, Failure> {
+    let Access::Snmp {
+        host,
+        port,
+        security,
+    } = &integration.access
+    else {
+        return Err(Failure::Invalid);
+    };
+    snmp::Udp::connect(host, *port)
+        .and_then(|wire| interfaces::read(&mut snmp::Client::new(wire, security)))
+}
+
+fn upload_interfaces(
+    client: &crate::http::ApiClient,
+    switches: &[Integration],
+    rates: &mut interfaces::Rates,
+) {
+    rates.keep_only(&switches.iter().map(|s| s.name.clone()).collect());
+    for batch in switches.chunks(AT_ONCE) {
+        let readings: Vec<_> = std::thread::scope(|scope| {
+            let running: Vec<_> = batch
+                .iter()
+                .map(|s| scope.spawn(move || read_interfaces(s)))
+                .collect();
+            running
+                .into_iter()
+                .map(|thread| thread.join().unwrap_or(Err(Failure::Invalid)))
+                .collect()
+        });
+        for (switch, reading) in batch.iter().zip(readings) {
+            let Ok(reading) = reading else {
+                rates.forget(&switch.name);
+                continue;
+            };
+            let series = rates.series(&switch.name, Instant::now(), &reading);
+            let body =
+                crate::features::series::encode_integration(unix_now(), &switch.name, &series);
+            let sent = client.upload_network(
+                crate::features::series::METRICS_PATH,
+                crate::features::series::CONTENT_TYPE,
+                body,
+            );
+            if let Err(e) = sent {
+                log::debug!(
+                    "Sending {}'s interfaces failed and was dropped: {e}",
+                    switch.name
+                );
+            }
+        }
     }
 }
 
@@ -706,6 +863,7 @@ mod tests {
             proxmox: None,
             opnsense: None,
             switch: None,
+            redfish: None,
         };
         let json = serde_json::to_value(Report {
             version: 1,

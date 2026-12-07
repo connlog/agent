@@ -1,4 +1,4 @@
-//! The network map's inventory (docs/topology/PLAN.md, guarantee 4): this
+//! The network map's inventory (apps/web/src/features/topology/README.md, guarantee 4): this
 //! host's interface addresses with their prefix length, the TCP port numbers
 //! listening on a non-loopback address, the default gateway and its MAC, plus
 //! the site name and extra ports from agent.conf; at the `passive` level, the

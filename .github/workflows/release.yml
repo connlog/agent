@@ -379,8 +379,8 @@ jobs:
               $RAW_BINS artifacts/*/*.tar.gz artifacts/*/*.sha256 artifacts/*/*.sig "$NOTICES"
           fi
 
-  # The Docker image (docs/topology/PLAN.md, T13.1): the binaries the job
-  # above signed, verified here again with the public key alone, packed into
+  # The Docker image (topology T13.1, in connlog/platform's
+  # apps/web/src/features/topology/README.md): the binaries the job above signed, verified here again with the public key alone, packed into
   # an image with nothing else in it. Runs after the release is published, so
   # an image never exists for a release that does not. No third-party action:
   # the runner's own docker and buildx.

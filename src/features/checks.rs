@@ -1,4 +1,4 @@
-//! Checks for what has no agent (docs/topology/PLAN.md, T9.0 and T9.1): what
+//! Checks for what has no agent (apps/web/src/features/topology/README.md, T9.0 and T9.1): what
 //! a host with `CONNLOG_CHECKS=true` does with the `check_request` a
 //! heartbeat answer carries.
 //!

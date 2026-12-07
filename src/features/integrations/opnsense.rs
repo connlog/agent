@@ -1,4 +1,4 @@
-//! OPNsense (docs/topology/PLAN.md, T10.2): its interfaces and VLANs, its
+//! OPNsense (apps/web/src/features/topology/README.md, T10.2): its interfaces and VLANs, its
 //! gateways and their state, and its DHCP leases, read through its REST API
 //! with an API key whose user only has the pages read here. Read-only: the
 //! agent only ever sends GET.

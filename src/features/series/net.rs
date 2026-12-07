@@ -1,6 +1,8 @@
-//! Network throughput and errors per interface (M.3), from `/proc/net/dev`:
-//! bytes and errors a second, received and sent, from the counters' change
-//! since the last minute. Readable without privilege.
+//! Network throughput and errors per interface (M.3): bytes and errors a
+//! second, received and sent, from the counters' change since the last
+//! minute. Linux reads them from `/proc/net/dev`; FreeBSD, under pfSense and
+//! OPNsense (N.13), from each interface's link-level `if_data`, which
+//! `getifaddrs` hands over. Both are readable without privilege.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -28,11 +30,14 @@ impl Counters {
 /// veth pairs, the bridges Docker and libvirt make, and what Proxmox VE
 /// makes for each guest: a VM's `tap*` and its firewall's `fwbr*`, `fwpr*`
 /// and `fwln*` (a container's are `veth*`). The host's own bridges
-/// (`vmbr*`) stay.
+/// (`vmbr*`) stay. On FreeBSD: its loopback, pf's log and state-sync
+/// pseudo-interfaces, IPsec's `enc0` and a jail's `epair*` (its veth); a
+/// firewall's VPN interfaces and bridges stay, since they carry traffic.
 pub(super) fn left_out(name: &str) -> bool {
-    name == "lo"
+    ["lo", "lo0", "enc0"].contains(&name)
         || [
-            "veth", "docker", "br-", "virbr", "tap", "fwbr", "fwpr", "fwln",
+            "veth", "docker", "br-", "virbr", "tap", "fwbr", "fwpr", "fwln", "pflog", "pfsync",
+            "epair",
         ]
         .iter()
         .any(|prefix| name.starts_with(prefix))
@@ -75,10 +80,22 @@ pub(super) struct Net {
 
 impl Net {
     /// The series for one reading of `/proc/net/dev` taken at `now`: the
-    /// `MAX_INTERFACES` with the most bytes since boot (a set that holds
-    /// still from minute to minute), each with a previous reading.
-    pub(super) fn sample_text(&mut self, text: &str, now: Instant, out: &mut Vec<Series>) {
-        let mut interfaces: Vec<(String, Counters)> = parse(text)
+    /// tests' way in, with the text in hand.
+    #[cfg(test)]
+    fn sample_text(&mut self, text: &str, now: Instant, out: &mut Vec<Series>) {
+        self.sample_counters(parse(text), now, out);
+    }
+
+    /// The series for one reading of every interface's counters taken at
+    /// `now`: the `MAX_INTERFACES` with the most bytes since boot (a set
+    /// that holds still from minute to minute), each with a previous reading.
+    fn sample_counters(
+        &mut self,
+        read: Vec<(String, Counters)>,
+        now: Instant,
+        out: &mut Vec<Series>,
+    ) {
+        let mut interfaces: Vec<(String, Counters)> = read
             .into_iter()
             .filter(|(name, _)| !left_out(name))
             .collect();
@@ -108,15 +125,75 @@ impl Net {
 
 impl Source for Net {
     fn label(&self) -> &'static str {
-        "/proc/net/dev"
+        READ_FROM
     }
 
     fn sample(&mut self, now: Instant, _toggles: Toggles, out: &mut Vec<Series>) {
-        match std::fs::read_to_string("/proc/net/dev") {
-            Ok(text) => self.sample_text(&text, now, out),
-            Err(_) => self.last = None,
+        match read() {
+            Some(read) => self.sample_counters(read, now, out),
+            None => self.last = None,
         }
     }
+}
+
+#[cfg(not(target_os = "freebsd"))]
+const READ_FROM: &str = "/proc/net/dev";
+
+/// Every interface's counters; none when they cannot be read.
+#[cfg(not(target_os = "freebsd"))]
+fn read() -> Option<Vec<(String, Counters)>> {
+    std::fs::read_to_string("/proc/net/dev")
+        .ok()
+        .map(|text| parse(&text))
+}
+
+#[cfg(target_os = "freebsd")]
+const READ_FROM: &str = "getifaddrs";
+
+/// Every interface's counters, from the link-level (`AF_LINK`) entry
+/// `getifaddrs` gives each interface, whose `ifa_data` is the kernel's
+/// `struct if_data` for it. None when the list cannot be had.
+#[cfg(target_os = "freebsd")]
+fn read() -> Option<Vec<(String, Counters)>> {
+    let mut out = Vec::new();
+    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs writes a list it owns into `head`; it is read only
+    // while alive and released with freeifaddrs below, on every path.
+    if unsafe { libc::getifaddrs(&mut head) } != 0 {
+        return None;
+    }
+    let mut cursor = head;
+    while !cursor.is_null() {
+        // SAFETY: `cursor` is a node of the list getifaddrs returned.
+        let entry = unsafe { &*cursor };
+        cursor = entry.ifa_next;
+        if entry.ifa_addr.is_null() || entry.ifa_data.is_null() || entry.ifa_name.is_null() {
+            continue;
+        }
+        // SAFETY: ifa_addr points at a sockaddr owned by the list.
+        if i32::from(unsafe { (*entry.ifa_addr).sa_family }) != libc::AF_LINK {
+            continue;
+        }
+        // SAFETY: on an AF_LINK entry, FreeBSD's getifaddrs points ifa_data
+        // at the interface's `struct if_data`, owned by the list.
+        let data = unsafe { &*(entry.ifa_data as *const libc::if_data) };
+        // SAFETY: a NUL-terminated name owned by the list.
+        let name = unsafe { std::ffi::CStr::from_ptr(entry.ifa_name) }
+            .to_string_lossy()
+            .into_owned();
+        out.push((
+            name,
+            Counters {
+                rx_bytes: data.ifi_ibytes,
+                rx_errors: data.ifi_ierrors,
+                tx_bytes: data.ifi_obytes,
+                tx_errors: data.ifi_oerrors,
+            },
+        ));
+    }
+    // SAFETY: `head` came from a successful getifaddrs and is freed once.
+    unsafe { libc::freeifaddrs(head) };
+    Some(out)
 }
 
 #[cfg(test)]
@@ -172,6 +249,21 @@ mod tests {
             "bond0",
             "enp3s0",
             "tailscale0",
+        ] {
+            assert!(!left_out(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_firewalls_pseudo_interfaces_are_left_out_and_its_ports_kept() {
+        for name in ["lo0", "pflog0", "pfsync0", "enc0", "epair0a", "epair12b"] {
+            assert!(left_out(name), "{name}");
+        }
+        // NICs, VLANs, laggs, bridges, OpenVPN, WireGuard and PPPoE carry
+        // the firewall's traffic.
+        for name in [
+            "igb0", "ix1", "vtnet0", "em0.20", "vlan0.10", "lagg0", "bridge0", "ovpns1", "ovpnc2",
+            "wg1", "pppoe0",
         ] {
             assert!(!left_out(name), "{name}");
         }
@@ -256,7 +348,7 @@ mod tests {
         assert_eq!(value(&out, "net.rx_bytes_per_s", "eth0"), Some(10.0));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     #[test]
     fn reads_this_hosts_interfaces() {
         let mut net = Net::default();

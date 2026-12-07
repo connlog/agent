@@ -64,8 +64,9 @@ and listening ports it reports are the host's, and the host's root mounted
 read-only at `/host` (`CONNLOG_HOST_ROOT`), so its disks and machine id are
 too. Unprivileged, with no capabilities and a read-only root filesystem, as
 the systemd unit runs it. Settings are the environment variables below; the
-`install`, `config` and `update` commands refuse to run in the container
-(`CONNLOG_PACKAGING=docker`, which the image sets). It never updates itself
+`install`, `uninstall` and `update` commands refuse to run in the container
+(`CONNLOG_PACKAGING=docker`, which the image sets), and `config` prints the
+environment to set instead of writing a file. It never updates itself
 and never reboots its host: a new image is the update (`docker compose pull
 && docker compose up -d`), and it reports `X-Packaging: docker`, so the
 console offers no self-update. `docker exec -it <container> connlog-agent
@@ -88,8 +89,9 @@ runs as the unprivileged `connlog` user: it reads the firewall's ARP and NDP tab
 VLANs through sysctl and ioctls, and finds devices without ping (each sweep's handshakes fill the
 ARP table). For ping, run it as root: `sysrc -f /etc/rc.conf.d/connlog_agent
 connlog_agent_user=root` and `service connlog_agent restart`. A new package is the update (the
-installer again); the agent never replaces its own binary there, and `install`, `config` and
-`update` refuse (`CONNLOG_PACKAGING=freebsd`, which the rc.d script sets).
+installer again); the agent never replaces its own binary there, and `install`, `uninstall` and
+`update` refuse (`CONNLOG_PACKAGING=freebsd`, which the rc.d script sets). `config` works, on
+`/usr/local/etc/connlog/agent.conf`.
 
 ### Environment variables
 
@@ -101,8 +103,11 @@ installer again); the agent never replaces its own binary there, and `install`, 
 | `CONNLOG_ALLOW_REMOTE_REBOOT`     | `true` to let the dashboard reboot this host; unset or anything else refuses (the default). Prefer `sudo connlog-agent config enable-remote-reboot`, or `install --enable-remote-reboot`. The root-side hook checks the same root-only file, so neither the platform nor the running agent can turn it on. |
 | `CONNLOG_SHARE_POSTMORTEM`        | `true` to send, after the host went down without a clean stop, the previous boot's last journal and kernel warnings with the outage report, and what the machine kept of its end: the kernel's crash record from pstore (or that the store held none) and a hardware watchdog that reset it. Redacted, at most 8 KB; the journal lines need a persistent journal, the crash record a pstore backend (`efi_pstore` on most UEFI machines). Read only. Off by default. Prefer `sudo connlog-agent config enable-postmortem`. |
 | `CONNLOG_HOLD_UPDATES`            | `true` to hold this agent on its version: it installs no release by itself, security fixes included, until root runs `sudo connlog-agent update`. Unset or `false` (the default) and it installs each signed release the platform offers. Prefer `sudo connlog-agent config set hold-updates=on` |
+| `CONNLOG_MONITOR_ONLY`            | `true` to make this host monitor only: the agent reports and updates itself and refuses everything the dashboard could ask of the host: reboot, removal, local dashboard actions, discovery and checks, whatever the other lines say (see [Monitor only](#monitor-only)). Unset or `false` (the default) and each of those follows its own setting. Prefer `sudo connlog-agent config set monitor-only=on`, or `install --monitor-only`. The root-side hook checks the same root-only file, so neither the platform nor the running agent can lift it. |
 | `CONNLOG_CHECKS`                  | `true` to run the checks ConnLog assigns, for devices without an agent: ping (3 echoes), TCP connect, HTTP(S) (status, time to the first byte, the certificate's days left; never a byte of the body) and DNS (answers from a given resolver). At most 16 at a time, 10 s each, each target at most once a minute; a private target only at the `passive` discovery level. Off by default. Prefer `sudo connlog-agent config enable-checks`, or `install --enable-checks`. |
-| `CONNLOG_COLLECTOR`               | `true` to make this host a collector: it reads the integrations in `/etc/connlog/integrations.d` (Proxmox VE: nodes, bridges, guests, their interfaces' MAC addresses, bridges and VLAN tags, what each node and guest uses, each storage's use, each node's ZFS pools, which guests no backup job covers, the backup runs that failed in the last week and each guest's newest backup; OPNsense: interfaces, VLANs, gateways and their state, DHCP leases, with hostnames only while the workspace collects device names; switches and routers over SNMP v2c or v3: interfaces, VLANs, LLDP neighbours, the bridge table) every five minutes while ConnLog asks, and reports them. Credentials stay on the host, readable by root and the service account only; a report never carries one. Off by default. `sudo connlog-agent integration add` turns it on; `config enable-collector` / `disable-collector` too. |
+| `CONNLOG_COLLECTOR`               | `true` to make this host a collector: it reads the integrations in `/etc/connlog/integrations.d` (Proxmox VE: nodes, bridges, guests, their interfaces' MAC addresses, bridges and VLAN tags, what each node and guest uses, each storage's use, each node's ZFS pools, which guests no backup job covers, the backup runs that failed in the last week and each guest's newest backup; OPNsense: interfaces, VLANs, gateways and their state, DHCP leases, with hostnames only while the workspace collects device names; switches and routers over SNMP v2c or v3: interfaces, VLANs, LLDP neighbours, the bridge table) every five minutes while ConnLog asks, and reports them. A switch's interface counters are read every minute and sent as series (state, traffic, errors, discards and utilisation for at most 64 interfaces, rates worked out on the host). Credentials stay on the host, readable by root and the service account only; a report never carries one. Off by default. `sudo connlog-agent integration add` turns it on; `config enable-collector` / `disable-collector` too. |
+| `CONNLOG_WATCH_UNITS`             | A comma list of at most 8 systemd units to watch (`nginx` means `nginx.service`): every minute, whether each is running and how many times systemd restarted it go up with the series, and one not running opens an incident. Unset watches none. Prefer `sudo connlog-agent config set watch-units=nginx,postgresql`. |
+| `CONNLOG_DOCKER`                  | `true` reads this host's Docker containers from `/var/run/docker.sock`, `GET` only: how many run, restart, are paused or stopped, and for up to 16 by name whether each runs, its restarts, CPU and memory. Off unless `true`. The agent's user needs the `docker` group, and that group can control every container, which makes it root on the host: add it yourself with `sudo usermod -aG docker connlog-agent`, then `sudo connlog-agent config set docker=on`, which restarts the agent. In the container image, mount the socket and add the socket's group with `group_add`. |
 | `CONNLOG_DISCOVERY`               | How much this host may find out about its network: `off` (the default), `peers` (the network map, below), `passive` (peers, the VLAN id of each address on a VLAN interface, the neighbour table's private entries: address, MAC and state, at most 1,024; read with netlink dumps without privilege; and a trace of at most 16 hops towards the gateway and ConnLog every 6 hours, over the unprivileged ping socket where `net.ipv4.ping_group_range` allows it; never an interface's or a device's name). When ConnLog asks for them, the host's established connections are sent too (peer, port, direction; never the process or a byte count): at `peers` only with the other opted-in hosts on its site, at `passive` with any private address or `active` (passive, and sweeps of the host's own IPv4 subnets the console lists: a /22 at most, 64 addresses a second, an echo and handshakes to at most 8 well-known ports per address, one mDNS question and one SSDP search; never an mDNS name or a UUID). The host runs at the lower of this and what the console allows. A ceiling: ConnLog's console chooses at or below it per host and can never raise it. Set with `sudo connlog-agent config set-discovery <level>` or `install --discovery <level>`; `install --map-network` and `config map-network` set `active` (the installer asks "Map this network from here?" in a terminal). When unset, `CONNLOG_NETWORK_MAP=true` reads as `peers`. A value that is not a level is refused by `install` and `config`; the running agent warns and ignores it. |
 | `CONNLOG_NETWORK_MAP`             | `true` to take part in the network map: the agent sends its interface addresses (with prefix length), the TCP port numbers listening on a non-loopback address, its default gateway and the gateway's MAC, and runs the reachability probes ConnLog asks for. Unset or anything else is off (the default). Prefer `sudo connlog-agent config enable-network-map`, or `install --enable-network-map`. The workspace must turn the map on too. |
 | `CONNLOG_NETWORK_SITE`            | Optional network map site name: hosts with the same name are drawn as one site. Lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit; at most 64. Also set by `install --network-site` or `config enable-network-map --network-site`. |
@@ -116,12 +121,19 @@ installer again); the agent never replaces its own binary there, and `install`, 
 | `CONNLOG_BMC_POLL_INTERVAL_SECS`  | How often the BMC is polled (clamped to a sane range).                                                                                                                             |
 | `CONNLOG_BMC_INSECURE_TLS`        | `true` to accept the BMC's self-signed certificate. Applies to the BMC connection only, never to ConnLog traffic.                                                                  |
 
+The `CONNLOG_BMC_*` settings are the on-host mode, meant for a single server such as a homelab's:
+the agent on the machine reads its own BMC, so it needs no second host. With more than one
+server, read their BMCs from one collector instead (`integration add --kind redfish`, roadmap
+O.1): one host holds every BMC's credentials, each controller is linked to its server by system
+UUID and serial number, and the collector keeps reading while a server is down, so the incident
+can say whether its power is off (O.2). The on-host agent goes down with its machine and cannot.
+
 ## Management
 
 Run `sudo connlog-agent` with no arguments in a terminal for an interactive menu: arrow keys to
 move, Enter to choose, Esc or Ctrl-C to leave. It shows the service state and the last accepted
-heartbeat and every setting with its value: hostname sharing, remote reboot, crash reports, the
-discovery level, the site and extra map ports, public probes, checks, the collector and BMC
+heartbeat and every setting with its value: hostname sharing, remote reboot, crash reports,
+held updates, monitor only, the discovery level, the site and extra map ports, public probes, checks, the collector and BMC
 hardware health (address, user, a password asked for twice and never shown). Changes are staged
 and applied together, through the same code as `config set` below, so the agent restarts once;
 a setting says what it sends before it is turned on. It also checks the settings and the config,
@@ -190,7 +202,7 @@ sudo connlog-agent config disable-checks
 
 # Read a Proxmox VE cluster as a collector: the token's secret is asked for,
 # the node's certificate shown and pinned, and the host made a collector
-sudo connlog-agent integration add pve --url https://pve.lan:8006 --token-id connlog@pve!collector
+sudo connlog-agent integration add pve --url https://pve.lan:8006 --token-id 'connlog@pve!collector'
 sudo connlog-agent integration list
 sudo connlog-agent integration test pve
 sudo connlog-agent integration remove pve
@@ -198,6 +210,10 @@ sudo connlog-agent integration remove pve
 sudo connlog-agent integration add fw --kind opnsense --url https://10.0.0.1 --key w86XNZob…
 # A switch over SNMPv3 (SHA-256 and AES-128); the two passwords are asked for.
 sudo connlog-agent integration add core --kind snmp --url snmp://10.0.0.2 --snmp-version 3 --user connlog
+# A server's management controller over Redfish (iDRAC, iLO, OpenBMC), with a
+# ReadOnly account on it; the password is asked for. ConnLog links it to that
+# server's own agent by hashes of the machine's UUID and serial number.
+sudo connlog-agent integration add r650-idrac --kind redfish --url https://10.0.0.120 --user connlog
 
 # The discovery ceiling directly (off, peers, passive, active)
 sudo connlog-agent config set-discovery peers
@@ -382,6 +398,35 @@ sudo connlog-agent actions add heartbeatdebug \
 This command does **not** expose secrets, HMACs, credentials, or raw heartbeat
 payloads, and it does **not** require `sudo`.
 
+## Monitor only
+
+```bash
+sudo connlog-agent config set monitor-only=on    # or: install --monitor-only
+```
+
+One line in the root-only `/etc/connlog/agent.conf` (`CONNLOG_MONITOR_ONLY=true`) after which
+the agent only reports. It wins over every other line in the file:
+
+| The dashboard asks for | On a monitor-only host |
+| --- | --- |
+| A reboot | Refused, as if `CONNLOG_ALLOW_REMOTE_REBOOT` were off, whatever that line says. |
+| Removing the agent (a remote uninstall, or deleting the server) | Refused. The install stays, even after ConnLog has forgotten the server (HTTP 410); the agent then asks once every five minutes and logs how to remove it. |
+| A local dashboard action | None is published, polled for or run. `actions.toml` is left as it is. |
+| Discovery (network map, probes, sweeps) | Off: the ceiling is `off`, whatever `CONNLOG_DISCOVERY` says. |
+| Checks | Off, whatever `CONNLOG_CHECKS` says. |
+
+What stays: the readings, the flight recorder, signed updates (hold those with
+`hold-updates=on` if every change needs your approval), and what root set up to be read from
+this host: the hostname, crash reports, a BMC, integrations. None of those lets the dashboard
+do anything here.
+
+Only root on the host lifts it (`config set monitor-only=off`) or removes the agent
+(`sudo connlog-agent uninstall`). The `ExecStopPost` hook reads the same file before it removes
+or reboots anything, so a compromised agent process cannot get round the lock by writing the
+marker files itself. The agent logs which lines it is ignoring, and reports the lock to ConnLog
+(`X-Monitor-Only`) so the console can say why a button is refused. In Docker, set
+`CONNLOG_MONITOR_ONLY=true` in the container's environment.
+
 ## Local dashboard actions
 
 Local dashboard actions are buttons shown in ConnLog that run pre-registered
@@ -528,7 +573,9 @@ heartbeat (`X-Network-Map: disabled`).
 
 Each metric category (CPU, memory, disk, load) can be toggled on/off from the dashboard.
 
-With a BMC configured, the agent also reports hardware health (drive, volume, controller, fan, PSU and temperature status with model and capacity attributes) to `POST /api/agents/hardware-health`. Drive serial numbers are included only with the same opt-in as the hostname.
+On Linux the agent also sends series once a minute to `POST /api/agents/metrics`: traffic and errors per interface, use and inodes per mount, reads and writes per disk, memory and swap, temperatures, the failed systemd units by name, ZFS pool health, the counts of processes, open files and TCP connections by state, the units `CONNLOG_WATCH_UNITS` names, and, with `CONNLOG_DOCKER=true`, its Docker containers. On FreeBSD it sends the interfaces alone. `packages/agent-protocol/fixtures/metrics-uploads.json` (`protocol-fixtures/` in `connlog/agent`) holds the catalog.
+
+With a BMC configured, the agent also reports hardware health (drive, volume, controller, fan, PSU and temperature status with model and capacity attributes) to `POST /api/agents/hardware-health`. Drive serial numbers are included only with the same opt-in as the hostname. A collector reads the same over the network from a controller added with `integration add --kind redfish`; to say which server that controller manages, the unit's `ExecStartPre=-+` step `collect-system-id` saves keyed SHA-256 hashes of the firmware's system UUID and serial number (never the values) in the state directory, and the agent sends them as `X-System-Ids` only on the heartbeat after the platform asks, which it does only while its workspace reads a controller.
 
 ## File layout
 
@@ -587,15 +634,21 @@ GitHub Actions builds both Linux targets (`x86_64-musl`, `aarch64-musl`) with th
 - **Transport.** All platform traffic is HTTPS with rustls. Redirects are disabled on every request that carries the token. Heartbeats can be reassigned only to a `*.connlog.com` host (or a domain you list in `CONNLOG_ALLOWED_ENDPOINT_DOMAINS`).
 - **Updates.** Only a release signed with the ConnLog Ed25519 key is ever installed, and only if it is newer than the running version. The running (unprivileged) agent verifies the download; the root-side `apply-staged-update` step verifies the staged bytes again with its own compiled-in key and runs the binary to confirm the version before the atomic swap. There is no way to skip verification: a build without the key refuses all updates.
 - **Privilege.** The service runs as the `connlog-agent` system user with the systemd sandbox in `src/install/linux.rs`. Root is used only by the `ExecStopPost` hook, for the three things the agent cannot do itself: apply a verified update, remove itself, reboot the host.
-- **What leaves the host.** Exactly the fields in the table above, plus hardware health when a BMC is configured. Local actions are never executed on request from the platform in this version.
+- **What leaves the host.** Exactly the fields in the table above, plus hardware health when a BMC is configured, and what each opt-in setting says it sends.
+- **What the dashboard can do here.** Off until root turns it on: reboot, the local dashboard actions root registered, discovery and checks. Removing the agent is the one request a default install accepts. `monitor-only=on` refuses all of them, removal included ([Monitor only](#monitor-only)).
 - **Secrets.** The token and BMC password live in `/etc/connlog/agent.conf` (0600 root). They are redacted from logs and diagnostics and never inherited by local action processes.
 - **Reporting.** See the [ConnLog security page](https://connlog.com/security) for how to report a vulnerability.
 
 ## Platform support
 
-ConnLog V1 supports Linux servers: VPSs, bare metal, Docker hosts, and CI runners.
+- **Linux** on x86_64 and aarch64: VPSs, bare metal, Docker hosts and CI runners. `install` runs
+  it as a systemd service; without systemd, `register` runs it in the foreground under whatever
+  supervises it, and the Docker image runs it on any host with Docker.
+- **FreeBSD on amd64, OPNsense and pfSense included:** a signed package with an rc.d service
+  (`packaging/freebsd/`); see [Run on OPNsense, pfSense or FreeBSD](#run-on-opnsense-pfsense-or-freebsd).
 
-Windows support is planned after the Linux agent reaches production stability.
+These are the agent's three packagings (`systemd`, `docker`, `freebsd`, reported to the platform as
+`X-Packaging`). No other operating system is supported.
 
 ## License
 

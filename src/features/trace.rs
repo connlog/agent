@@ -1,4 +1,4 @@
-//! The path out of this host (docs/topology/PLAN.md, T8.4), for a host whose
+//! The path out of this host (apps/web/src/features/topology/README.md, T8.4), for a host whose
 //! discovery level is `passive` or above: a trace towards its default
 //! gateway and towards the platform's own address, at most 16 hops each,
 //! every 6 hours or when the gateway changes.

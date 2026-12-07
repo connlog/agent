@@ -1,4 +1,4 @@
-//! This host's neighbour table (docs/topology/PLAN.md, T8.3), for a host
+//! This host's neighbour table (apps/web/src/features/topology/README.md, T8.3), for a host
 //! whose discovery level is `passive` or above: the devices it has talked to
 //! on its own networks, as the kernel already knows them. Nothing is sent on
 //! the wire to learn them.

@@ -1,4 +1,4 @@
-# The ConnLog agent as a container image (docs/topology/PLAN.md, T13.1):
+# The ConnLog agent as a container image (apps/web/src/features/topology/README.md, T13.1):
 # the released, signed static binary and nothing else. No shell, no package
 # manager, no libc: the binary is linked against musl and carries its own
 # TLS roots.

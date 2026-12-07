@@ -1,4 +1,4 @@
-# The ConnLog agent on a host that runs Docker (docs/topology/PLAN.md, T13.1).
+# The ConnLog agent on a host that runs Docker (apps/web/src/features/topology/README.md, T13.1).
 #
 #   CONNLOG_TOKEN=<your token> docker compose up -d
 #

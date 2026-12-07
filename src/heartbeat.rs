@@ -100,6 +100,10 @@ pub struct HeartbeatResponse {
     /// hostnames are read and sent. Read leniently: only JSON `true` asks.
     #[serde(default, deserialize_with = "lenient_bool")]
     pub device_names: bool,
+    /// Send `X-System-Ids` on the next heartbeat (O.1): the workspace reads
+    /// a management controller over Redfish and wants to know whose it is.
+    #[serde(default, deserialize_with = "lenient_bool")]
+    pub system_ids: bool,
 }
 
 fn lenient_check_request<'de, D: serde::Deserializer<'de>>(

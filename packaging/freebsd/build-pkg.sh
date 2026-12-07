@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the FreeBSD package of the ConnLog agent (docs/topology/PLAN.md,
+# Builds the FreeBSD package of the ConnLog agent (apps/web/src/features/topology/README.md,
 # T13.5d), on FreeBSD (the release workflow's VM):
 #
 #   sh packaging/freebsd/build-pkg.sh <binary> <version> <out-dir>

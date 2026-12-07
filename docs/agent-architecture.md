@@ -63,9 +63,9 @@ src/
                     required for the agent to heartbeat, and each degrades
                     independently without affecting delivery.
     metrics.rs             — MetricsCollector wrapping sysinfo; panic-isolated collect()
-    series/                — The extended metrics, once a minute (Linux only):
+    series/                — The extended metrics, once a minute (Linux; FreeBSD: net only):
       mod.rs                 catalog, bounds, encoder, the uploader thread
-      net.rs                 per interface, from /proc/net/dev
+      net.rs                 per interface, from /proc/net/dev (FreeBSD: getifaddrs)
       disk.rs                per mount (statvfs) and per device (/proc/diskstats)
       mem.rs                 available memory and swap, from /proc/meminfo
     quick_actions.rs       — Remote dashboard action registry, execution, polling
@@ -170,6 +170,8 @@ send_heartbeat()
                 X-Os-Version (only with CONNLOG_EXPOSE_SYSTEM_INFO)
                 X-Network-Map: enabled | disabled (daemon only)
                 X-Reboot-State, X-Reboot-Message (only while a report is queued)
+                X-System-Ids (hashes of the firmware UUID and serial; only on the
+                              heartbeat after a response's `system_ids`, 1.35+)
 
 On OK response:
   ├─ Reset consecutive error counters
@@ -366,12 +368,14 @@ These invariants must never be broken. They are pinned by tests in
 
 ```
 response.reboot on 3 consecutive heartbeats (src/main.rs)
-  ├─ CONNLOG_ALLOW_REMOTE_REBOOT not true → report refused-disabled, never count
+  ├─ CONNLOG_ALLOW_REMOTE_REBOOT not true, or the host is monitor only
+  │    → report refused-disabled, never count
   ├─ installed unit lacks the hook     → report refused-unit, keep running
   ├─ write /var/lib/connlog/reboot-attempt (boot id + time)
   ├─ write /run/connlog/.reboot_requested; failure → report failed, keep running
   └─ exit 0 → ExecStopPost (root):
-       ├─ agent.conf does not say CONNLOG_ALLOW_REMOTE_REBOOT=true → no reboot,
+       ├─ agent.conf says CONNLOG_MONITOR_ONLY=true, or does not say
+       │    CONNLOG_ALLOW_REMOTE_REBOOT=true → no reboot,
        │    systemctl start --no-block connlog-agent
        ├─ systemctl reboot --no-block, else systemd-run fallback
        └─ both failed → systemctl start --no-block connlog-agent
@@ -454,15 +458,53 @@ can remove it manually with `userdel connlog-agent` if desired.
 
 ### Remote uninstall (HTTP 410 / heartbeat `uninstall: true`)
 
-- HTTP 410 (Decommissioned): immediate self-uninstall
+- HTTP 410 (Decommissioned): the same answer on 3 consecutive heartbeats,
+  asked again 30 s apart, then self-uninstall
 - `uninstall: true` in heartbeat response: requires 3 consecutive confirmations
   before acting (prevents a single transient response from uninstalling)
+- On a monitor-only host: never, for either (see below)
 - HTTP 401 (Unauthorized): never. A rejected token is logged and retried at
   the capped backoff; a platform-side auth regression must not be able to
   remove a fleet.
 
 Self-uninstall under systemd writes `/run/connlog/.uninstall_requested` and
 exits cleanly (code 0). `ExecStopPost` performs the actual cleanup as root.
+
+---
+
+## Monitor only (1.34.0)
+
+`CONNLOG_MONITOR_ONLY=true` in the root-only agent.conf
+(`config set monitor-only=on`, `install --monitor-only`) is root's lock: the
+agent reports and updates itself, and refuses everything the platform could
+ask of the host. `features::monitor_only` holds the table. Where each refusal
+lives:
+
+| Asked for | Refused in |
+| --- | --- |
+| Reboot | `Config::remote_reboot_allowed` (so `X-Remote-Reboot: disabled` and `refused-disabled`), and the `ExecStopPost` hook |
+| Removal by `uninstall: true` | the heartbeat loop: never counted, logged once |
+| Removal by HTTP 410 | the heartbeat loop: the install is kept, the agent asks again every `DISABLED_BACKOFF_SECS` |
+| Removal by a marker file | the `ExecStopPost` hook: drops the marker, starts the agent again |
+| Quick actions | `ActionRunner::registry`: the empty registry, so an empty manifest is published and nothing is polled for; `ActionRunner::run` refuses again |
+| Discovery | `Config::discovery_ceiling` is `off` (`X-Discovery: off`) |
+| Checks | `Config::checks_enabled` is false (`X-Checks: disabled`) |
+
+The lock wins over every other line, and the daemon warns at startup which
+ones it is ignoring. It is reported as `X-Monitor-Only: enabled|disabled` on
+every heartbeat; the platform uses it only to explain a refusal and to stop
+asking, never as the refusal itself. Readings, the flight recorder, updates
+(under `CONNLOG_HOLD_UPDATES` as before), the hostname, last words, the BMC
+poller and integrations are untouched: none of them lets the platform act on
+the host.
+
+The hook re-reads the lock for the same reason it re-reads the reboot
+setting: `/run/connlog` is writable by the service account, so the markers
+alone prove nothing. `sudo connlog-agent uninstall` does not go through the
+hook, so root can always remove a monitor-only install; a reinstall keeps the
+lock unless it says `--monitor-only=false`.
+`install::tests::{reboot,uninstall}_hook_refuses_on_a_monitor_only_host` run
+the hook with every path it touches moved under a scratch directory.
 
 ---
 
@@ -553,6 +595,46 @@ the requested reboot, when flagged), a sample then a new boot is an unclean one
 restart, update or kill, and a run of `heartbeat failing` samples is the host up
 while the platform was unreachable.
 
+### Its own panics (Q.5)
+
+`features/panic_report.rs`. The daemon installs a panic hook once it knows its state directory;
+every panic from then on, including one a collector catches with `catch_unwind`, passes through it
+before the previous hook (the default, which prints it to the journal):
+
+```
+panic → hook (never panics itself; every step's error is dropped)
+  ├─ location file:line:column (compiled in), thread name, unix time
+  ├─ message only from a &'static str payload; a formatted String is withheld (null)
+  ├─ printable only, cut to the platform's bounds (UTF-16 units, as panics.ts counts)
+  └─ <state>/last-panic.json, 0600, written whole (tmp, fsync, rename) under a lock;
+       count = the unsent report's count + 1
+next heartbeat that succeeds, while one waits:
+  POST /api/agents/panic (application/json, bearer, X-Machine-Id)
+  ├─ 2xx or a 4xx other than 429 → forgotten (a panic since keeps its own details and count)
+  └─ unreachable, 5xx, 429        → kept for the next heartbeat
+```
+
+### Hardware identity (O.1)
+
+What links a BMC a collector reads over Redfish to the server it manages
+(`features/system_id.rs`). Never the values, only keyed SHA-256 hashes of the
+SMBIOS UUID (in both byte orders) and serial number; a placeholder the
+firmware leaves is no id.
+
+```
+ExecStartPre=-+ connlog-agent collect-system-id     (root, before every start; `-`: never blocks it)
+  ├─ read /sys/class/dmi/id/product_uuid, product_serial  (root-only, 0400)
+  └─ write <state dir>/system-ids: one hash a line, written as postmortem.txt is
+daemon: read <state dir>/system-ids, else the firmware itself (root in a container;
+        FreeBSD's kern.hostuuid, the UUID only)
+heartbeat: X-System-Ids only after a response said `system_ids: true`, which the
+        platform says only while the workspace reads a BMC, once a day
+```
+
+A collector's Redfish integration (`features/integrations/redfish.rs`) walks
+the BMC with the on-host poller's own walk (`bmc::walk`), so a part's key is
+the same either way, and sends the managed computer's hashes beside it.
+
 ## Extended metrics
 
 Named series beyond the heartbeat's four numbers (docs/roadmap/metrics.md,
@@ -560,7 +642,7 @@ M.1 to M.5). The heartbeat, its frame and its route are unchanged.
 
 ```
 run_agent_with_shutdown_inner()
-  └─ after the first config: series::MetricsUploader::start   (Linux only)
+  └─ after the first config: series::MetricsUploader::start   (Linux, FreeBSD)
        "metrics-upload" thread (own ApiClient)
          ├─ a first reading of the counters, so the first upload has rates
          └─ every 60 s, whatever the heartbeat interval:
@@ -568,7 +650,10 @@ run_agent_with_shutdown_inner()
               │    net    /proc/net/dev: bytes and errors a second per
               │           interface; lo, veth*, docker*, br-*, virbr* and
               │           Proxmox's tap*, fwbr*, fwpr*, fwln* left out; the
-              │           8 with the most bytes since boot
+              │           8 with the most bytes since boot. On FreeBSD
+              │           (pfSense, OPNsense) the one source, from
+              │           getifaddrs' AF_LINK if_data; lo0, pflog*,
+              │           pfsync*, enc0 and epair* left out
               │    mounts statvfs on the mounts the disk total counts, on a
               │           DiskReader thread of their own (3 s, then the last
               │           reading); used, total, inodes in use; at most 6,
@@ -614,7 +699,7 @@ Opt-in on the host: nothing below runs unless the root-only
 enable-network-map` or `install --discovery` / `--enable-network-map`; an
 older `CONNLOG_NETWORK_MAP=true` alone reads as `peers`), and the workspace
 must turn the map on as well. The design and the guarantees given to
-customers are in `docs/topology/PLAN.md`; the wire formats are
+customers are in `apps/web/src/features/topology/README.md`; the wire formats are
 `packages/agent-protocol/src/network.ts` and its fixtures.
 
 ```
@@ -860,7 +945,9 @@ In rough priority order:
    token` comment in `http.rs` is not decorative.
 4. **Self-uninstall safeguards** — 410 and repeated `uninstall: true` must
    trigger cleanup. The 3-heartbeat confirmation threshold prevents a single
-   transient response from destroying the install.
+   transient response from destroying the install. The one deliberate
+   exception is root's own (`CONNLOG_MONITOR_ONLY`): off by default, never
+   something the platform can set, and then only root removes the agent.
 5. **Binary protocol** — the 32-byte frame layout is shared with the platform.
    Any change to field offsets or encoding must be coordinated with
    `apps/web/src/app/api/agents/heartbeat/route.ts` in the same
@@ -869,7 +956,7 @@ In rough priority order:
    unless the host's own agent.conf sets a discovery ceiling of `peers` or
    above (`features::discovery`), and the
    probe caps and private-range guard in `reachability.rs` must hold whatever
-   the platform sends (guarantees 1 and 3 of `docs/topology/PLAN.md`). They
+   the platform sends (guarantees 1 and 3 of `apps/web/src/features/topology/README.md`). They
    are what we tell a customer's security team; a change that loosens one is
    a change to that promise.
 7. **Endpoint assignment trust boundary** — `validate_assigned_endpoint` in

@@ -495,6 +495,12 @@ pub(crate) fn power_components(power_doc: &Value, chassis_key: &str) -> Vec<Hard
                     .or_else(|| psu.get("PowerOutputWatts"))
                     .cloned(),
             );
+            // What it draws from the wall (O.4), beside what it gives.
+            insert_attr(
+                &mut attributes,
+                "power_input_watts",
+                psu.get("PowerInputWatts").cloned(),
+            );
 
             HardwareComponent {
                 component_type: "psu",
@@ -507,6 +513,30 @@ pub(crate) fn power_components(power_doc: &Value, chassis_key: &str) -> Vec<Hard
             }
         })
         .collect()
+}
+
+/// What a chassis draws, from its `Power` document's first `PowerControl`
+/// (`PowerConsumedWatts`, O.4): the figure iDRAC and iLO show as the
+/// server's power use. Only a number counts.
+pub(crate) fn consumed_watts(power_doc: &Value) -> Option<Value> {
+    let watts = power_doc
+        .pointer("/PowerControl/0/PowerConsumedWatts")?
+        .as_f64()?;
+    (watts.is_finite() && watts >= 0.0).then(|| Value::from(watts))
+}
+
+/// The one computer's draw, as its `system` part's `power_consumed_watts`.
+/// Only where the controller manages exactly one computer: a blade
+/// enclosure's draw is not any one blade's.
+fn attach_consumed_watts(components: &mut [HardwareComponent], watts: Option<Value>) {
+    let Some(watts) = watts else { return };
+    let mut systems = components
+        .iter_mut()
+        .filter(|c| c.component_type == "system");
+    if let (Some(only), None) = (systems.next(), systems.next()) {
+        only.attributes
+            .insert("power_consumed_watts".to_string(), watts);
+    }
 }
 
 // ── Redfish HTTP client + tree walk ─────────────────────────────
@@ -522,16 +552,20 @@ struct RedfishClient {
     include_identifiers: bool,
 }
 
-struct RequestBudget(usize);
-
-impl RequestBudget {
-    fn take(&mut self) -> Result<()> {
-        if self.0 == 0 {
-            return Err(anyhow!("BMC request budget exhausted"));
-        }
-        self.0 -= 1;
-        Ok(())
+/// Resolve a Redfish `@odata.id` against the controller's address.
+///
+/// The paths come out of documents the controller sent, so they are data,
+/// not configuration. A path that resolves anywhere but the configured
+/// origin is refused: the request would carry the controller's credentials.
+pub(crate) fn resolve_on(base: &reqwest::Url, path: &str) -> Option<reqwest::Url> {
+    if !path.starts_with('/') || path.starts_with("//") {
+        return None;
     }
+    let url = base.join(path).ok()?;
+    let same_origin = url.scheme() == base.scheme()
+        && url.host_str() == base.host_str()
+        && url.port_or_known_default() == base.port_or_known_default();
+    same_origin.then_some(url)
 }
 
 impl RedfishClient {
@@ -564,29 +598,12 @@ impl RedfishClient {
     }
 
     /// Resolve a Redfish `@odata.id` against the configured endpoint.
-    ///
-    /// The paths come out of documents the BMC sent, so they are data, not
-    /// configuration. A path that resolves anywhere but the configured
-    /// origin is refused: the request would carry the BMC credentials.
     fn resource_url(&self, path: &str) -> Result<reqwest::Url> {
-        if !path.starts_with('/') || path.starts_with("//") {
-            anyhow::bail!("BMC resource path is not an absolute path on the BMC: {path}");
-        }
-        let url = self
-            .base
-            .join(path)
-            .with_context(|| format!("BMC resource path does not resolve: {path}"))?;
-        let same_origin = url.scheme() == self.base.scheme()
-            && url.host_str() == self.base.host_str()
-            && url.port_or_known_default() == self.base.port_or_known_default();
-        if !same_origin {
-            anyhow::bail!("BMC resource path left the configured endpoint: {path}");
-        }
-        Ok(url)
+        resolve_on(&self.base, path)
+            .ok_or_else(|| anyhow!("BMC resource path left the configured endpoint: {path}"))
     }
 
-    fn get_json(&self, path: &str, budget: &mut RequestBudget) -> Result<Value> {
-        budget.take()?;
+    fn get_json(&self, path: &str) -> Result<Value> {
         let url = self.resource_url(path)?;
         let response = self
             .http
@@ -614,108 +631,223 @@ impl RedfishClient {
         serde_json::from_slice(&body).with_context(|| format!("BMC returned non-JSON for {path}"))
     }
 
-    /// Walk Systems → Storage → {controllers, drives, volumes}.
     fn collect_components(&self) -> Result<Vec<HardwareComponent>> {
-        let mut budget = RequestBudget(MAX_BMC_REQUESTS);
-        let mut components: Vec<HardwareComponent> = Vec::new();
+        let mut fetch = |path: &str| self.get_json(path);
+        walk(&mut fetch, self.include_identifiers, false).map(|w| w.components)
+    }
+}
 
-        // Systems → overall health (+ optional Storage). Capturing the system
-        // health first means OpenBMC / no-RAID / iLO4 hosts (which expose no
-        // Redfish Storage) still report a meaningful signal instead of nothing.
-        if let Ok(systems) = self.get_json("/redfish/v1/Systems", &mut budget) {
+// ── The Redfish walk, shared with the collector's integration ──────
+
+/// The computer a controller manages, as `ComputerSystem` describes it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SystemInfo {
+    pub key: String,
+    /// `features::system_id`'s hashes of its UUID and serial number.
+    pub ids: Vec<String>,
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    /// `on`, `off`, `powering-on`, `powering-off`, `paused`.
+    pub power_state: Option<&'static str>,
+    pub health: Health,
+}
+
+/// The controller itself, from its first `Managers` entry.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ControllerInfo {
+    pub model: Option<String>,
+    pub firmware: Option<String>,
+}
+
+/// What one walk of a controller found.
+#[derive(Debug, Default)]
+pub(crate) struct Walk {
+    pub controller: Option<ControllerInfo>,
+    pub systems: Vec<SystemInfo>,
+    pub components: Vec<HardwareComponent>,
+}
+
+fn power_word(doc: &Value) -> Option<&'static str> {
+    match doc.get("PowerState").and_then(|v| v.as_str())? {
+        "On" => Some("on"),
+        "Off" => Some("off"),
+        "PoweringOn" => Some("powering-on"),
+        "PoweringOff" => Some("powering-off"),
+        "Paused" => Some("paused"),
+        _ => None,
+    }
+}
+
+fn system_info(doc: &Value) -> Option<SystemInfo> {
+    Some(SystemInfo {
+        key: component_key(doc)?,
+        ids: crate::features::system_id::ids(
+            doc.get("UUID").and_then(|v| v.as_str()),
+            doc.get("SerialNumber").and_then(|v| v.as_str()),
+        ),
+        manufacturer: str_field(doc, "Manufacturer"),
+        model: str_field(doc, "Model"),
+        power_state: power_word(doc),
+        health: status_health(doc),
+    })
+}
+
+/// Counts the requests of one walk, so a huge (or lying) tree cannot run away.
+struct Budgeted<'a, E> {
+    fetch: &'a mut dyn FnMut(&str) -> std::result::Result<Value, E>,
+    left: usize,
+}
+
+impl<E> Budgeted<'_, E> {
+    /// `None` once the budget is spent: the walk stops reading.
+    fn get(&mut self, path: &str) -> Option<std::result::Result<Value, E>> {
+        if self.left == 0 {
+            return None;
+        }
+        self.left -= 1;
+        Some((self.fetch)(path))
+    }
+
+    fn ok(&mut self, path: &str) -> Option<Value> {
+        self.get(path)?.ok()
+    }
+}
+
+/// Walk a controller: Systems (overall health, identity, then Storage),
+/// Chassis (fans, health-tracked temperatures, power supplies) and, with
+/// `with_controller`, its own Managers entry. `fetch` reads one document by
+/// its path on the controller. A document that fails is skipped; only when
+/// neither Systems nor Chassis could be read is the walk a failure, with
+/// Systems' error, which says why (refused, unreachable).
+pub(crate) fn walk<E>(
+    fetch: &mut dyn FnMut(&str) -> std::result::Result<Value, E>,
+    include_identifiers: bool,
+    with_controller: bool,
+) -> std::result::Result<Walk, E> {
+    let mut at = Budgeted {
+        fetch,
+        left: MAX_BMC_REQUESTS,
+    };
+    let mut found = Walk::default();
+
+    // Systems → overall health (+ optional Storage). Capturing the system
+    // health first means OpenBMC / no-RAID / iLO4 hosts (which expose no
+    // Redfish Storage) still report a meaningful signal instead of nothing.
+    let systems = at.get("/redfish/v1/Systems");
+    let systems_error = match systems {
+        Some(Ok(systems)) => {
             for system_ref in member_refs(&systems) {
-                if components.len() >= MAX_COMPONENTS {
+                if found.components.len() >= MAX_COMPONENTS {
                     break;
                 }
-                let Ok(system) = self.get_json(&system_ref, &mut budget) else {
+                let Some(system) = at.ok(&system_ref) else {
                     continue;
                 };
-                components.extend(system_component(&system));
-                self.collect_storage(&system, &mut components, &mut budget);
+                found.systems.extend(system_info(&system));
+                found.components.extend(system_component(&system));
+                walk_storage(&mut at, &system, include_identifiers, &mut found.components);
             }
+            None
         }
+        Some(Err(e)) => Some(e),
+        None => None,
+    };
 
-        // Chassis → Thermal (fans + temperatures) and Power (PSUs). Present on
-        // iDRAC, iLO and OpenBMC even when there is no Redfish Storage, and the
-        // signals operators actually alert on (a dead fan, a failed PSU).
-        if let Ok(chassis_col) = self.get_json("/redfish/v1/Chassis", &mut budget) {
+    // Chassis → Thermal (fans + temperatures) and Power (PSUs). Present on
+    // iDRAC, iLO and OpenBMC even when there is no Redfish Storage, and the
+    // signals operators actually alert on (a dead fan, a failed PSU).
+    let mut watts = None;
+    let chassis_read = match at.get("/redfish/v1/Chassis") {
+        Some(Ok(chassis_col)) => {
             for chassis_ref in member_refs(&chassis_col) {
-                if components.len() >= MAX_COMPONENTS {
+                if found.components.len() >= MAX_COMPONENTS {
                     break;
                 }
-                let Ok(chassis) = self.get_json(&chassis_ref, &mut budget) else {
+                let Some(chassis) = at.ok(&chassis_ref) else {
                     continue;
                 };
                 let chassis_key = component_key(&chassis).unwrap_or_else(|| "chassis".to_string());
-
-                if let Some(thermal_ref) = odata_ref(chassis.get("Thermal")) {
-                    if let Ok(thermal) = self.get_json(&thermal_ref, &mut budget) {
-                        components.extend(thermal_components(&thermal, &chassis_key));
-                    }
+                if let Some(thermal) = odata_ref(chassis.get("Thermal")).and_then(|r| at.ok(&r)) {
+                    found
+                        .components
+                        .extend(thermal_components(&thermal, &chassis_key));
                 }
-                if let Some(power_ref) = odata_ref(chassis.get("Power")) {
-                    if let Ok(power) = self.get_json(&power_ref, &mut budget) {
-                        components.extend(power_components(&power, &chassis_key));
-                    }
+                if let Some(power) = odata_ref(chassis.get("Power")).and_then(|r| at.ok(&r)) {
+                    watts = watts.or_else(|| consumed_watts(&power));
+                    found
+                        .components
+                        .extend(power_components(&power, &chassis_key));
                 }
             }
+            true
         }
-
-        components.truncate(MAX_COMPONENTS);
-        Ok(components)
+        _ => false,
+    };
+    if let Some(e) = systems_error {
+        if !chassis_read {
+            return Err(e);
+        }
     }
 
-    /// Walk a `ComputerSystem`'s Storage subsystem into drive/volume/controller
-    /// components. Storage is optional in Redfish, so a missing or unreadable
-    /// subsystem is not an error — the caller keeps the system health it already
-    /// captured.
-    fn collect_storage(
-        &self,
-        system: &Value,
-        components: &mut Vec<HardwareComponent>,
-        budget: &mut RequestBudget,
-    ) {
-        let Some(storage_col_ref) = odata_ref(system.get("Storage")) else {
-            return;
-        };
-        let Ok(storage_col) = self.get_json(&storage_col_ref, budget) else {
-            return;
-        };
+    if with_controller {
+        found.controller = at
+            .ok("/redfish/v1/Managers")
+            .and_then(|managers| member_refs(&managers).into_iter().next())
+            .and_then(|first| at.ok(&first))
+            .map(|manager| ControllerInfo {
+                model: str_field(&manager, "Model"),
+                firmware: str_field(&manager, "FirmwareVersion"),
+            });
+    }
 
-        for storage_ref in member_refs(&storage_col) {
+    found.components.truncate(MAX_COMPONENTS);
+    attach_consumed_watts(&mut found.components, watts);
+    Ok(found)
+}
+
+/// Walk a `ComputerSystem`'s Storage subsystem into drive/volume/controller
+/// components. Storage is optional in Redfish, so a missing or unreadable
+/// subsystem is not an error — the caller keeps the system health it already
+/// captured.
+fn walk_storage<E>(
+    at: &mut Budgeted<'_, E>,
+    system: &Value,
+    include_identifiers: bool,
+    components: &mut Vec<HardwareComponent>,
+) {
+    let Some(storage_col) = odata_ref(system.get("Storage")).and_then(|r| at.ok(&r)) else {
+        return;
+    };
+    for storage_ref in member_refs(&storage_col) {
+        if components.len() >= MAX_COMPONENTS {
+            break;
+        }
+        let Some(storage) = at.ok(&storage_ref) else {
+            continue;
+        };
+        components.extend(controller_components(&storage));
+
+        let drive_refs: Vec<String> = storage
+            .get("Drives")
+            .and_then(|v| v.as_array())
+            .map(|drives| drives.iter().filter_map(|d| odata_ref(Some(d))).collect())
+            .unwrap_or_default();
+        for drive_ref in drive_refs {
             if components.len() >= MAX_COMPONENTS {
                 break;
             }
-            let Ok(storage) = self.get_json(&storage_ref, budget) else {
-                continue;
-            };
+            if let Some(doc) = at.ok(&drive_ref) {
+                components.extend(drive_component(&doc, include_identifiers));
+            }
+        }
 
-            components.extend(controller_components(&storage));
-
-            let drive_refs: Vec<String> = storage
-                .get("Drives")
-                .and_then(|v| v.as_array())
-                .map(|drives| drives.iter().filter_map(|d| odata_ref(Some(d))).collect())
-                .unwrap_or_default();
-            for drive_ref in drive_refs {
+        if let Some(volumes) = odata_ref(storage.get("Volumes")).and_then(|r| at.ok(&r)) {
+            for volume_ref in member_refs(&volumes) {
                 if components.len() >= MAX_COMPONENTS {
                     break;
                 }
-                if let Ok(doc) = self.get_json(&drive_ref, budget) {
-                    components.extend(drive_component(&doc, self.include_identifiers));
-                }
-            }
-
-            if let Some(volumes_ref) = odata_ref(storage.get("Volumes")) {
-                if let Ok(volumes) = self.get_json(&volumes_ref, budget) {
-                    for volume_ref in member_refs(&volumes) {
-                        if components.len() >= MAX_COMPONENTS {
-                            break;
-                        }
-                        if let Ok(doc) = self.get_json(&volume_ref, budget) {
-                            components.extend(volume_component(&doc));
-                        }
-                    }
+                if let Some(doc) = at.ok(&volume_ref) {
+                    components.extend(volume_component(&doc));
                 }
             }
         }
@@ -1295,6 +1427,48 @@ mod tests {
             Some("PWR-1200W")
         );
         assert_eq!(components[1].health, Health::Critical);
+        assert!(psu.attributes.get("power_input_watts").is_none());
+    }
+
+    #[test]
+    fn power_readings_are_kept_where_the_controller_gives_them() {
+        let power = json!({
+            "PowerControl": [{ "PowerConsumedWatts": 236 }],
+            "PowerSupplies": [
+                { "MemberId": "0", "Name": "PSU 1", "PowerInputWatts": 248,
+                  "Status": { "Health": "OK", "State": "Enabled" } }
+            ]
+        });
+        let psu = &power_components(&power, "System.Embedded.1")[0];
+        assert_eq!(psu.attributes["power_input_watts"], 248);
+        assert_eq!(consumed_watts(&power), Some(json!(236.0)));
+        assert_eq!(consumed_watts(&json!({ "PowerControl": [{}] })), None);
+        assert_eq!(
+            consumed_watts(&json!({ "PowerControl": [{ "PowerConsumedWatts": "236" }] })),
+            None,
+            "only a number"
+        );
+    }
+
+    #[test]
+    fn the_draw_goes_on_the_one_computer_only() {
+        let system = |key: &str| HardwareComponent {
+            component_type: "system",
+            component_key: key.to_string(),
+            name: key.to_string(),
+            health: Health::Ok,
+            state: None,
+            failure_predicted: false,
+            attributes: serde_json::Map::new(),
+        };
+        let mut one = vec![system("System.Embedded.1")];
+        attach_consumed_watts(&mut one, Some(json!(236.0)));
+        assert_eq!(one[0].attributes["power_consumed_watts"], 236.0);
+
+        // A blade enclosure's draw is no one blade's.
+        let mut blades = vec![system("Blade.1"), system("Blade.2")];
+        attach_consumed_watts(&mut blades, Some(json!(1800.0)));
+        assert!(blades.iter().all(|b| b.attributes.is_empty()));
     }
 
     // ── wire format contract ────────────────────────────────────

@@ -1,4 +1,4 @@
-//! A switch or router over SNMP (docs/topology/PLAN.md, T10.3): its
+//! A switch or router over SNMP (apps/web/src/features/topology/README.md, T10.3): its
 //! interfaces, its VLANs and which ports carry them, its LLDP neighbours,
 //! and its bridge table (which port each MAC address was learned on). That
 //! is what the legal text names for switches; CDP, a device's description
@@ -32,11 +32,11 @@ const TEXT_MAX: usize = 128;
 const READ_BUDGET: Duration = Duration::from_secs(90);
 
 const SYS_NAME: [u32; 9] = [1, 3, 6, 1, 2, 1, 1, 5, 0];
-const IF_DESCR: [u32; 10] = [1, 3, 6, 1, 2, 1, 2, 2, 1, 2];
-const IF_TYPE: [u32; 10] = [1, 3, 6, 1, 2, 1, 2, 2, 1, 3];
-const IF_OPER_STATUS: [u32; 10] = [1, 3, 6, 1, 2, 1, 2, 2, 1, 8];
-const IF_NAME: [u32; 11] = [1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 1];
-const IF_HIGH_SPEED: [u32; 11] = [1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 15];
+pub(super) const IF_DESCR: [u32; 10] = [1, 3, 6, 1, 2, 1, 2, 2, 1, 2];
+pub(super) const IF_TYPE: [u32; 10] = [1, 3, 6, 1, 2, 1, 2, 2, 1, 3];
+pub(super) const IF_OPER_STATUS: [u32; 10] = [1, 3, 6, 1, 2, 1, 2, 2, 1, 8];
+pub(super) const IF_NAME: [u32; 11] = [1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 1];
+pub(super) const IF_HIGH_SPEED: [u32; 11] = [1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 15];
 const IF_ALIAS: [u32; 11] = [1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 18];
 const BASE_PORT_IF_INDEX: [u32; 11] = [1, 3, 6, 1, 2, 1, 17, 1, 4, 1, 2];
 const TP_FDB_PORT: [u32; 11] = [1, 3, 6, 1, 2, 1, 17, 4, 3, 1, 2];
@@ -55,7 +55,7 @@ const IP_AD_ENT_NET_MASK: [u32; 10] = [1, 3, 6, 1, 2, 1, 4, 20, 1, 3];
 const LLDP_LOC_PORT_ID: [u32; 11] = [1, 0, 8802, 1, 1, 2, 1, 3, 7, 1, 3];
 const LLDP_REM: [u32; 10] = [1, 0, 8802, 1, 1, 2, 1, 4, 1, 1];
 /// softwareLoopback: never a port.
-const IF_TYPE_LOOPBACK: i64 = 24;
+pub(super) const IF_TYPE_LOOPBACK: i64 = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -157,7 +157,7 @@ impl<W: Wire> Mib for Client<W> {
     }
 }
 
-fn text(value: &Value) -> Option<String> {
+pub(super) fn text(value: &Value) -> Option<String> {
     let bytes = value.as_bytes()?;
     let text = String::from_utf8_lossy(bytes);
     let text = text.trim_matches(|c: char| c.is_whitespace() || c == '\0');
@@ -200,7 +200,7 @@ fn index_of<'a>(oid: &'a [u32], column: &[u32]) -> Option<&'a [u32]> {
 }
 
 /// A column keyed by its single-arc index.
-fn by_index(rows: &[VarBind], column: &[u32]) -> BTreeMap<u32, Value> {
+pub(super) fn by_index(rows: &[VarBind], column: &[u32]) -> BTreeMap<u32, Value> {
     rows.iter()
         .filter_map(|(oid, v)| match index_of(oid, column)? {
             [i] => Some((*i, v.clone())),

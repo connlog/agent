@@ -52,7 +52,9 @@ reports another version; check it yourself anyway (step 4).
   budget, the signing-key refusal, cargo deny, FreeBSD) and builds nothing if one fails.
 - You can approve the `release` environment on `connlog/agent` (signing).
 - The `agent-mirror` environment on `connlog/platform` holds
-  `AGENT_MIRROR_TOKEN` (docs/migration/PLAN.md G.1, item 6).
+  `AGENT_MIRROR_TOKEN`: a fine-grained token, resource owner `connlog`, repository
+  `connlog/agent` only, Contents and Workflows read and write, deployments limited to tags
+  `agent-v*` and the branch `canary`.
 
 ## Steps
 

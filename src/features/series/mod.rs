@@ -12,7 +12,9 @@
 //!   minute, the others go out;
 //! - a failed upload is dropped, never queued or retried. These are trends,
 //!   and the heartbeat already says the host is alive;
-//! - Linux only. Elsewhere nothing is started and nothing is sent.
+//! - every source on Linux; on FreeBSD (pfSense and OPNsense, N.13) the
+//!   network's alone, from `getifaddrs`. Elsewhere nothing is started and
+//!   nothing is sent.
 //!
 //! Names come from a fixed catalog (`CATALOG`), the platform's own
 //! (`packages/agent-protocol/fixtures/metrics-uploads.json`, which the tests
@@ -20,7 +22,8 @@
 //! platform's too, and the encoder keeps every upload inside them: a series
 //! it cannot send as it is is left out, never cut short.
 
-// Elsewhere than Linux only the handle is used: nothing is read or sent.
+// Elsewhere than Linux the other sources are unused (FreeBSD runs the
+// network's alone), and elsewhere than both, all but the handle.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use std::collections::{BTreeMap, HashSet};
@@ -33,11 +36,19 @@ use serde::Serialize;
 use crate::heartbeat::MetricsConfig;
 
 mod disk;
+#[cfg(target_os = "linux")]
+mod docker;
 mod mem;
 mod net;
+mod procs;
 mod temp;
 mod units;
 mod zfs;
+
+pub use units::{parse_watched, watched_of, CONF_WATCH_UNITS};
+
+/// Its line in agent.conf: whether the host reads its Docker containers (M.8).
+pub const CONF_DOCKER: &str = "CONNLOG_DOCKER";
 
 pub const CONTENT_TYPE: &str = "application/vnd.connlog.metrics.v1+json";
 pub const METRICS_PATH: &str = "/api/agents/metrics";
@@ -98,9 +109,110 @@ pub const TEMP_CELSIUS: Name = name("temp.celsius", Some("sensor"), None);
 pub const SYSTEMD_FAILED_UNITS: Name = name("systemd.failed_units", None, None);
 pub const SYSTEMD_UNIT_FAILED: Name =
     name("systemd.unit_failed", Some("unit"), Some(units::MAX_UNITS));
+/// A watched unit (M.7): 1 while it runs, 0 while it does not.
+pub const SYSTEMD_UNIT_ACTIVE: Name = name(
+    "systemd.unit_active",
+    Some("unit"),
+    Some(units::MAX_WATCHED),
+);
+/// A watched unit's automatic restarts since the minute before.
+pub const SYSTEMD_UNIT_RESTARTS: Name = name(
+    "systemd.unit_restarts",
+    Some("unit"),
+    Some(units::MAX_WATCHED),
+);
 pub const ZFS_POOL_HEALTH: Name = name("zfs.pool_health", Some("pool"), Some(zfs::MAX_POOLS));
+pub const PROC_COUNT: Name = name("proc.count", None, None);
+pub const FD_ALLOCATED: Name = name("fd.allocated", None, None);
+pub const TCP_CONNECTIONS: Name = name(
+    "tcp.connections",
+    Some("state"),
+    Some(procs::TCP_STATES.len()),
+);
 
-/// Every name this agent sends: the platform's whole catalog.
+/// How many containers an upload names (M.8): four series each.
+pub const MAX_CONTAINERS: usize = 16;
+/// A host's containers by state: running, restarting, paused, stopped.
+pub const DOCKER_CONTAINERS: Name = name("docker.containers", Some("state"), Some(4));
+/// A named container: 1 while it runs, 0 while it does not.
+pub const DOCKER_CONTAINER_RUNNING: Name = name(
+    "docker.container_running",
+    Some("container"),
+    Some(MAX_CONTAINERS),
+);
+/// A named container's restarts since the minute before.
+pub const DOCKER_CONTAINER_RESTARTS: Name = name(
+    "docker.container_restarts",
+    Some("container"),
+    Some(MAX_CONTAINERS),
+);
+/// A running container's CPU, as a percent of the host's.
+pub const DOCKER_CONTAINER_CPU: Name = name(
+    "docker.container_cpu_percent",
+    Some("container"),
+    Some(MAX_CONTAINERS),
+);
+/// A running container's memory, less the page cache it can give back.
+pub const DOCKER_CONTAINER_MEMORY: Name = name(
+    "docker.container_memory_bytes",
+    Some("container"),
+    Some(MAX_CONTAINERS),
+);
+
+/// The most series a host's upload carries before the names of
+/// `WITHIN_BUDGET`: 63 to 74 series fit six bucket rows to a page, 30.0 MB a
+/// server-year measured (`tools:metric-storage`, docs/roadmap/metrics.md
+/// §4). Everything else a host sends while nothing is failed comes to 72.
+pub const HOST_BUDGET_SERIES: usize = 74;
+
+/// Names a host's upload carries only while it holds fewer than
+/// `HOST_BUDGET_SERIES` series (M.6): a host that sends every interface,
+/// mount, device, sensor and pool there is room for leaves them out, the
+/// same ones each minute, since they come last. A watched unit's state is
+/// not among them: its incident reads it (M.7). A host's containers (M.8)
+/// come before its process counts: whoever turned Docker on asked for them.
+pub const WITHIN_BUDGET: &[Name] = &[
+    SYSTEMD_UNIT_RESTARTS,
+    DOCKER_CONTAINERS,
+    DOCKER_CONTAINER_RUNNING,
+    DOCKER_CONTAINER_RESTARTS,
+    DOCKER_CONTAINER_CPU,
+    DOCKER_CONTAINER_MEMORY,
+    PROC_COUNT,
+    FD_ALLOCATED,
+    TCP_CONNECTIONS,
+];
+
+/// How many interfaces of one switch its upload carries (N.1).
+pub const MAX_SWITCH_INTERFACES: usize = 64;
+/// The series one switch's upload may carry: 64 interfaces of 6 names.
+pub const INTEGRATION_MAX_SERIES: usize = 384;
+
+pub const IF_UP: Name = name("if.up", Some("if"), Some(MAX_SWITCH_INTERFACES));
+pub const IF_RX_BYTES: Name = name("if.rx_bytes_per_s", Some("if"), Some(MAX_SWITCH_INTERFACES));
+pub const IF_TX_BYTES: Name = name("if.tx_bytes_per_s", Some("if"), Some(MAX_SWITCH_INTERFACES));
+pub const IF_ERRORS: Name = name("if.errors_per_s", Some("if"), Some(MAX_SWITCH_INTERFACES));
+pub const IF_DISCARDS: Name = name("if.discards_per_s", Some("if"), Some(MAX_SWITCH_INTERFACES));
+pub const IF_UTILISATION: Name = name(
+    "if.utilisation_percent",
+    Some("if"),
+    Some(MAX_SWITCH_INTERFACES),
+);
+
+/// The names of a switch's upload, which a collector posts for each switch
+/// it reads with `integration` naming it (docs/roadmap/metrics.md §9). A
+/// host's upload never carries them, nor a switch's the host's.
+pub const INTERFACE_CATALOG: &[Name] = &[
+    IF_UP,
+    IF_RX_BYTES,
+    IF_TX_BYTES,
+    IF_ERRORS,
+    IF_DISCARDS,
+    IF_UTILISATION,
+];
+
+/// Every name this agent sends of its own host: the platform's catalog but
+/// for a switch's names.
 pub const CATALOG: &[Name] = &[
     NET_RX_BYTES,
     NET_TX_BYTES,
@@ -118,6 +230,16 @@ pub const CATALOG: &[Name] = &[
     SYSTEMD_FAILED_UNITS,
     SYSTEMD_UNIT_FAILED,
     ZFS_POOL_HEALTH,
+    DOCKER_CONTAINERS,
+    DOCKER_CONTAINER_RUNNING,
+    DOCKER_CONTAINER_RESTARTS,
+    DOCKER_CONTAINER_CPU,
+    DOCKER_CONTAINER_MEMORY,
+    PROC_COUNT,
+    FD_ALLOCATED,
+    TCP_CONNECTIONS,
+    SYSTEMD_UNIT_ACTIVE,
+    SYSTEMD_UNIT_RESTARTS,
 ];
 
 // What the catalog may hold, checked as the agent compiles: names within
@@ -129,6 +251,12 @@ const _: () = {
         assert!(CATALOG[i].name.len() <= MAX_NAME_BYTES);
         i += 1;
     }
+    let mut i = 0;
+    while i < INTERFACE_CATALOG.len() {
+        assert!(INTERFACE_CATALOG[i].name.len() <= MAX_NAME_BYTES);
+        i += 1;
+    }
+    assert!(INTEGRATION_MAX_SERIES == MAX_SWITCH_INTERFACES * INTERFACE_CATALOG.len());
 };
 
 /// One reading: a catalog name, its label's value when it has one, the
@@ -145,11 +273,11 @@ impl Series {
         Self { name, label, value }
     }
 
-    /// Whether the platform takes it as it is: a catalog name, a finite
-    /// value a `real` holds, and a label exactly when the name has one, of 1
-    /// to 64 bytes with no control character.
-    fn sendable(&self) -> bool {
-        if !CATALOG.contains(&self.name) {
+    /// Whether the platform takes it as it is in an upload of `catalog`: a
+    /// name of it, a finite value a `real` holds, and a label exactly when
+    /// the name has one, of 1 to 64 bytes with no control character.
+    fn sendable(&self, catalog: &[Name]) -> bool {
+        if !catalog.contains(&self.name) {
             return false;
         }
         let value_ok = self.value.is_finite() && self.value.abs() <= MAX_ABS_VALUE;
@@ -174,6 +302,8 @@ fn label_fits(value: &str) -> bool {
 #[derive(Serialize)]
 struct WireUpload<'a> {
     at: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    integration: Option<&'a str>,
     series: Vec<WireSeries<'a>>,
 }
 
@@ -187,21 +317,42 @@ struct WireSeries<'a> {
 
 /// The upload body for `at` (unix seconds): the sendable series, each once,
 /// at most each name's `max` and `MAX_SERIES` in all, in the order given,
-/// and at most `MAX_BODY_BYTES` (series are dropped from the end until it
-/// fits).
+/// the names of `WITHIN_BUDGET` only within `HOST_BUDGET_SERIES`, and at
+/// most `MAX_BODY_BYTES` (series are dropped from the end until it fits).
 pub fn encode(at: u64, series: &[Series]) -> Vec<u8> {
-    encode_within(at, series, MAX_BODY_BYTES)
+    encode_within(at, None, series, MAX_BODY_BYTES)
 }
 
-fn encode_within(at: u64, series: &[Series], max_body: usize) -> Vec<u8> {
+/// One switch's upload (N.1): its interfaces' series, `integration` naming
+/// it, at most `INTEGRATION_MAX_SERIES`, within the same byte bound.
+pub fn encode_integration(at: u64, integration: &str, series: &[Series]) -> Vec<u8> {
+    encode_within(at, Some(integration), series, MAX_BODY_BYTES)
+}
+
+fn encode_within(
+    at: u64,
+    integration: Option<&str>,
+    series: &[Series],
+    max_body: usize,
+) -> Vec<u8> {
+    let (catalog, max_series) = match integration {
+        None => (CATALOG, MAX_SERIES),
+        Some(_) => (INTERFACE_CATALOG, INTEGRATION_MAX_SERIES),
+    };
     let mut seen = HashSet::new();
     let mut per_name: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut wire = Vec::new();
     for s in series {
-        if wire.len() == MAX_SERIES {
+        if wire.len() == max_series {
             break;
         }
-        if !s.sendable() || !seen.insert((s.name.name, s.label.as_deref())) {
+        if !s.sendable(catalog) || !seen.insert((s.name.name, s.label.as_deref())) {
+            continue;
+        }
+        if integration.is_none()
+            && wire.len() >= HOST_BUDGET_SERIES
+            && WITHIN_BUDGET.contains(&s.name)
+        {
             continue;
         }
         let count = per_name.entry(s.name.name).or_default();
@@ -218,7 +369,11 @@ fn encode_within(at: u64, series: &[Series], max_body: usize) -> Vec<u8> {
             v: s.value,
         });
     }
-    let mut upload = WireUpload { at, series: wire };
+    let mut upload = WireUpload {
+        at,
+        integration,
+        series: wire,
+    };
     loop {
         // Plain numbers, strings and maps: serialising cannot fail.
         let body = serde_json::to_vec(&upload).unwrap_or_default();
@@ -291,22 +446,46 @@ fn rate(now: u64, before: u64, secs: f64) -> Option<f64> {
     (now >= before && secs > 0.0).then(|| (now - before) as f64 / secs)
 }
 
+/// What agent.conf says the host's own sources read beyond the defaults.
+#[derive(Debug, Clone, Default)]
+pub struct HostSources {
+    /// The systemd units it watches (`CONNLOG_WATCH_UNITS`, M.7).
+    pub watched_units: Vec<String>,
+    /// Whether it reads Docker's containers (`CONNLOG_DOCKER`, M.8).
+    pub docker: bool,
+}
+
+/// Every source on this host.
+#[cfg(target_os = "freebsd")]
+fn sources(_host: HostSources) -> Vec<Box<dyn Source>> {
+    vec![Box::new(net::Net::default())]
+}
+
 /// Every source on this host.
 #[cfg(target_os = "linux")]
-fn sources() -> Vec<Box<dyn Source>> {
-    vec![
+fn sources(host: HostSources) -> Vec<Box<dyn Source>> {
+    let mut sources: Vec<Box<dyn Source>> = vec![
         Box::new(net::Net::default()),
         Box::new(disk::Mounts::default()),
         Box::new(disk::DiskIo::new()),
         Box::new(mem::Memory),
         Box::new(temp::Temperatures),
         Box::new(units::FailedUnits::default()),
+        Box::new(units::WatchedUnits::new(host.watched_units)),
         Box::new(zfs::Pools),
-    ]
+    ];
+    // Last: within the host's budget only (`WITHIN_BUDGET`), containers
+    // first.
+    if host.docker {
+        sources.push(Box::new(docker::Containers::new(docker::SOCKET.into())));
+    }
+    sources.push(Box::new(procs::Processes));
+    sources.push(Box::new(procs::TcpStates));
+    sources
 }
 
 /// One minute's series from every source, each isolated from the others.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn collect(sources: &mut [Box<dyn Source>], toggles: Toggles) -> Vec<Series> {
     let now = std::time::Instant::now();
     let mut series = Vec::new();
@@ -370,26 +549,28 @@ pub struct MetricsUploader {
 
 impl MetricsUploader {
     /// Start the uploader's thread, with its own HTTP client to the control
-    /// plane, reading `metrics`' toggles until `set_toggles` says otherwise.
+    /// plane, reading `metrics`' toggles until `set_toggles` says otherwise,
+    /// and what agent.conf says the `host`'s own sources read.
     pub fn start(
         base_url: String,
         token: String,
         stop: Arc<AtomicBool>,
         metrics: &MetricsConfig,
+        host: HostSources,
     ) -> Self {
         let toggles = Arc::new(SharedToggles::new(Toggles::of(metrics)));
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             let shared = Arc::clone(&toggles);
             let spawned = std::thread::Builder::new()
                 .name("metrics-upload".into())
-                .spawn(move || run(base_url, token, stop, shared));
+                .spawn(move || run(base_url, token, stop, shared, host));
             if let Err(e) = spawned {
                 log::warn!("Metrics upload is off: could not start its thread ({e})");
             }
         }
-        #[cfg(not(target_os = "linux"))]
-        drop((base_url, token, stop));
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        drop((base_url, token, stop, host));
         Self { toggles }
     }
 
@@ -399,8 +580,14 @@ impl MetricsUploader {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn run(base_url: String, token: String, stop: Arc<AtomicBool>, toggles: Arc<SharedToggles>) {
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn run(
+    base_url: String,
+    token: String,
+    stop: Arc<AtomicBool>,
+    toggles: Arc<SharedToggles>,
+    host: HostSources,
+) {
     let client = match crate::http::ApiClient::new(base_url, token) {
         Ok(client) => client,
         Err(e) => {
@@ -408,7 +595,7 @@ fn run(base_url: String, token: String, stop: Arc<AtomicBool>, toggles: Arc<Shar
             return;
         }
     };
-    let mut sources = sources();
+    let mut sources = sources(host);
     // The counters' first reading, so the first upload has rates.
     let _ = collect(&mut sources, toggles.get());
     let mut log = UploadLog::default();
@@ -452,6 +639,7 @@ mod tests {
     fn by_name(name: &str) -> Name {
         *CATALOG
             .iter()
+            .chain(INTERFACE_CATALOG)
             .find(|n| n.name == name)
             .unwrap_or_else(|| panic!("{name} is not a name this agent sends"))
     }
@@ -496,13 +684,21 @@ mod tests {
         assert_eq!(limits["maxBodyBytes"].as_u64(), Some(MAX_BODY_BYTES as u64));
         assert_eq!(limits["maxNameBytes"].as_u64(), Some(MAX_NAME_BYTES as u64));
         assert_eq!(limits["maxAbsValue"].as_f64(), Some(MAX_ABS_VALUE));
+        assert_eq!(
+            limits["integrationMaxSeries"].as_u64(),
+            Some(INTEGRATION_MAX_SERIES as u64)
+        );
     }
 
     #[test]
     fn every_name_sent_is_in_the_platforms_catalog_with_its_labels() {
         let f = fixture();
         let catalog = f["catalog"].as_array().unwrap();
-        for name in CATALOG {
+        for (name, integration) in CATALOG
+            .iter()
+            .map(|n| (n, false))
+            .chain(INTERFACE_CATALOG.iter().map(|n| (n, true)))
+        {
             let entry = catalog
                 .iter()
                 .find(|e| e["name"] == name.name)
@@ -525,8 +721,19 @@ mod tests {
                 "{}",
                 name.name
             );
+            assert_eq!(
+                entry
+                    .get("integration")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                integration,
+                "{}",
+                name.name
+            );
             assert!(name.name.len() <= MAX_NAME_BYTES);
         }
+        // Every name the platform lists is one this agent sends.
+        assert_eq!(catalog.len(), CATALOG.len() + INTERFACE_CATALOG.len());
         assert_eq!(NET_RX_BYTES.max, Some(MAX_INTERFACES));
     }
 
@@ -536,9 +743,13 @@ mod tests {
             let description = case["description"].as_str().unwrap();
             let upload = &case["upload"];
             let at = upload["at"].as_u64().unwrap();
-            let written = decode(&encode(at, &series_of(upload)));
+            let written = decode(&match upload["integration"].as_str() {
+                Some(integration) => encode_integration(at, integration, &series_of(upload)),
+                None => encode(at, &series_of(upload)),
+            });
 
             assert_eq!(written["at"], upload["at"], "{description}");
+            assert_eq!(written.get("integration"), upload.get("integration"));
             let (ours, theirs) = (
                 written["series"].as_array().unwrap(),
                 upload["series"].as_array().unwrap(),
@@ -603,19 +814,19 @@ mod tests {
         assert_eq!(written.last().unwrap()["l"]["if"], "eth7");
     }
 
-    /// The most series one host sends while nothing is wrong, for its bucket
-    /// rows to stay at 30 MB a server-year: 63 to 74 series fit six rows to a
-    /// page, 30.0 MB measured (`tools:metric-storage`, docs/roadmap/metrics.md
-    /// §4); from about 86 it is 35 MB.
-    const BUDGET_SERIES: usize = 74;
-
     #[test]
     fn a_host_sends_at_most_72_series_while_nothing_is_failed() {
         // A failed unit's flag is there only while the unit is failed (and a
-        // few minutes after): what a host carries day in, day out is the rest.
+        // few minutes after): what a host carries day in, day out is the rest,
+        // but for the names that go only within the budget. A watched unit's
+        // state is its administrator's choice, on top (M.7).
         let most: usize = CATALOG
             .iter()
-            .filter(|n| **n != SYSTEMD_UNIT_FAILED)
+            .filter(|n| {
+                **n != SYSTEMD_UNIT_FAILED
+                    && **n != SYSTEMD_UNIT_ACTIVE
+                    && !WITHIN_BUDGET.contains(n)
+            })
             .map(|n| {
                 if *n == TEMP_CELSIUS {
                     temp::MAX_SENSORS
@@ -625,7 +836,189 @@ mod tests {
             })
             .sum();
         assert_eq!(most, 8 * 4 + 6 * 3 + 4 * 2 + 3 + 6 + 1 + 4);
-        assert!(most <= BUDGET_SERIES, "{most} series break the budget");
+        assert!(most <= HOST_BUDGET_SERIES, "{most} series break the budget");
+    }
+
+    /// Every name at its most, in the sources' order, as the largest host
+    /// would send it.
+    /// The most a host sends, in the sources' order: a watched unit's two
+    /// series follow the failed units, as `units::WatchedUnits` follows
+    /// `units::FailedUnits`.
+    fn the_largest_host(failed_units: usize, watched: usize) -> Vec<Series> {
+        the_largest_docker_host(failed_units, watched, 0)
+    }
+
+    /// The same, with `containers` named by the Docker source (M.8), whose
+    /// series come after the pools and before the process counts.
+    fn the_largest_docker_host(
+        failed_units: usize,
+        watched: usize,
+        containers: usize,
+    ) -> Vec<Series> {
+        let per_container = [
+            DOCKER_CONTAINER_RUNNING,
+            DOCKER_CONTAINER_RESTARTS,
+            DOCKER_CONTAINER_CPU,
+            DOCKER_CONTAINER_MEMORY,
+        ];
+        let mut series = Vec::new();
+        for name in CATALOG {
+            if per_container.contains(name) {
+                continue;
+            }
+            let count = match *name {
+                n if n == TEMP_CELSIUS => temp::MAX_SENSORS,
+                n if n == SYSTEMD_UNIT_FAILED => failed_units,
+                n if n == SYSTEMD_UNIT_ACTIVE || n == SYSTEMD_UNIT_RESTARTS => 0,
+                n if n == DOCKER_CONTAINERS && containers == 0 => 0,
+                n => n.max.unwrap_or(1),
+            };
+            for i in 0..count {
+                let label = name.label.map(|_| format!("x{i}"));
+                series.push(Series::new(*name, label, 1.0));
+            }
+            if *name == SYSTEMD_UNIT_FAILED {
+                for i in 0..watched {
+                    let unit = Some(format!("u{i}.service"));
+                    series.push(Series::new(SYSTEMD_UNIT_ACTIVE, unit.clone(), 1.0));
+                    series.push(Series::new(SYSTEMD_UNIT_RESTARTS, unit, 0.0));
+                }
+            }
+            if *name == DOCKER_CONTAINERS {
+                for i in 0..containers {
+                    for each in per_container {
+                        series.push(Series::new(each, Some(format!("c{i}")), 1.0));
+                    }
+                }
+            }
+        }
+        series
+    }
+
+    #[test]
+    fn processes_files_and_connections_go_only_within_the_budget() {
+        let count = |series: &[Series], name: Name| {
+            decode(&encode(1, series))["series"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|s| s["n"] == name.name)
+                .count()
+        };
+        // The largest host: 72 series, room for two of the five.
+        let largest = the_largest_host(0, 0);
+        let written = decode(&encode(1, &largest))["series"]
+            .as_array()
+            .unwrap()
+            .len();
+        assert_eq!(written, HOST_BUDGET_SERIES);
+        assert_eq!(count(&largest, PROC_COUNT), 1);
+        assert_eq!(count(&largest, FD_ALLOCATED), 1);
+        assert_eq!(count(&largest, TCP_CONNECTIONS), 0);
+        // While units are failed their flags come first, and the budget's
+        // names give way.
+        let failing = the_largest_host(3, 0);
+        assert_eq!(count(&failing, PROC_COUNT), 0);
+        assert_eq!(count(&failing, ZFS_POOL_HEALTH), zfs::MAX_POOLS);
+        // A typical host sends all five.
+        let typical = vec![
+            Series::new(MEM_AVAILABLE, None, 1.0),
+            Series::new(PROC_COUNT, None, 212.0),
+            Series::new(FD_ALLOCATED, None, 4128.0),
+            Series::new(TCP_CONNECTIONS, Some("established".into()), 31.0),
+            Series::new(TCP_CONNECTIONS, Some("time_wait".into()), 4.0),
+            Series::new(TCP_CONNECTIONS, Some("close_wait".into()), 0.0),
+        ];
+        assert_eq!(count(&typical, TCP_CONNECTIONS), 3);
+        assert_eq!(count(&typical, PROC_COUNT), 1);
+    }
+
+    #[test]
+    fn a_watched_units_state_always_goes_and_its_restarts_within_the_budget() {
+        let count = |series: &[Series], name: Name| {
+            decode(&encode(1, series))["series"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|s| s["n"] == name.name)
+                .count()
+        };
+        // The largest host watching eight units: 68 series before them
+        // (all but the pools), so restarts for the first three fill the
+        // budget; every state goes, past it, and the pools after.
+        let watching = the_largest_host(0, units::MAX_WATCHED);
+        assert_eq!(count(&watching, SYSTEMD_UNIT_ACTIVE), units::MAX_WATCHED);
+        assert_eq!(count(&watching, SYSTEMD_UNIT_RESTARTS), 3);
+        assert_eq!(count(&watching, ZFS_POOL_HEALTH), zfs::MAX_POOLS);
+        assert_eq!(count(&watching, PROC_COUNT), 0);
+        // A typical host sends both, restarts ahead of the processes.
+        let typical = vec![
+            Series::new(MEM_AVAILABLE, None, 1.0),
+            Series::new(SYSTEMD_UNIT_ACTIVE, Some("nginx.service".into()), 1.0),
+            Series::new(SYSTEMD_UNIT_RESTARTS, Some("nginx.service".into()), 0.0),
+            Series::new(PROC_COUNT, None, 212.0),
+        ];
+        assert_eq!(count(&typical, SYSTEMD_UNIT_RESTARTS), 1);
+        assert_eq!(count(&typical, PROC_COUNT), 1);
+    }
+
+    #[test]
+    fn containers_go_within_the_budget_ahead_of_the_process_counts() {
+        let count = |series: &[Series], name: Name| {
+            decode(&encode(1, series))["series"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|s| s["n"] == name.name)
+                .count()
+        };
+        // The largest host has room for two series past its 72: the first
+        // two state counts, and nothing of a container.
+        let largest = the_largest_docker_host(0, 0, MAX_CONTAINERS);
+        assert_eq!(count(&largest, DOCKER_CONTAINERS), 2);
+        assert_eq!(count(&largest, DOCKER_CONTAINER_RUNNING), 0);
+        assert_eq!(count(&largest, PROC_COUNT), 0);
+        // A typical Docker host (two interfaces, three mounts, two devices,
+        // memory): 24 series and the four counts leave room for 46, eleven
+        // containers and half of a twelfth; the process counts give way.
+        let mut typical = Vec::new();
+        for i in 0..2 {
+            for name in [NET_RX_BYTES, NET_TX_BYTES, NET_RX_ERRORS, NET_TX_ERRORS] {
+                typical.push(Series::new(name, Some(format!("eth{i}")), 1.0));
+            }
+        }
+        for mount in ["/", "/var", "/srv"] {
+            for name in [DISK_USED, DISK_TOTAL, DISK_INODES_USED] {
+                typical.push(Series::new(name, Some(mount.into()), 1.0));
+            }
+        }
+        for dev in ["sda", "sdb"] {
+            for name in [DISK_READ_BYTES, DISK_WRITE_BYTES] {
+                typical.push(Series::new(name, Some(dev.into()), 1.0));
+            }
+        }
+        for name in [MEM_AVAILABLE, MEM_SWAP_USED, MEM_SWAP_TOTAL] {
+            typical.push(Series::new(name, None, 1.0));
+        }
+        assert_eq!(typical.len(), 24);
+        for state in ["running", "restarting", "paused", "stopped"] {
+            typical.push(Series::new(DOCKER_CONTAINERS, Some(state.into()), 1.0));
+        }
+        for i in 0..MAX_CONTAINERS {
+            for name in [
+                DOCKER_CONTAINER_RUNNING,
+                DOCKER_CONTAINER_RESTARTS,
+                DOCKER_CONTAINER_CPU,
+                DOCKER_CONTAINER_MEMORY,
+            ] {
+                typical.push(Series::new(name, Some(format!("app-{i}")), 1.0));
+            }
+        }
+        typical.push(Series::new(PROC_COUNT, None, 212.0));
+        assert_eq!(count(&typical, DOCKER_CONTAINERS), 4);
+        assert_eq!(count(&typical, DOCKER_CONTAINER_RUNNING), 12);
+        assert_eq!(count(&typical, DOCKER_CONTAINER_MEMORY), 11);
+        assert_eq!(count(&typical, PROC_COUNT), 0);
     }
 
     #[test]
@@ -660,7 +1053,7 @@ mod tests {
         assert_eq!(named(MEM_AVAILABLE), 1);
 
         // Over the byte bound, series go from the end until it fits.
-        let body = encode_within(1_795_000_000, &many, 2048);
+        let body = encode_within(1_795_000_000, None, &many, 2048);
         assert!(body.len() <= 2048);
         let kept = decode(&body)["series"].as_array().unwrap().len();
         assert!(kept > 0 && kept < written);
@@ -668,6 +1061,29 @@ mod tests {
             decode(&body)["series"][0]["l"]["if"],
             format!("/{:0>63}", 0)
         );
+    }
+
+    #[test]
+    fn a_switch_upload_takes_its_own_names_only_and_64_interfaces() {
+        let mut series = vec![Series::new(MEM_AVAILABLE, None, 1.0)];
+        for i in 0..80 {
+            for name in INTERFACE_CATALOG {
+                series.push(Series::new(
+                    *name,
+                    Some(format!("GigabitEthernet1/0/{i}")),
+                    1.0,
+                ));
+            }
+        }
+        let written = decode(&encode_integration(1, "core-sw", &series));
+        assert_eq!(written["integration"], "core-sw");
+        let written = written["series"].as_array().unwrap();
+        assert_eq!(written.len(), INTEGRATION_MAX_SERIES);
+        assert!(written.iter().all(|s| s["n"] != "mem.available_bytes"));
+        // And a host's upload never carries a switch's names.
+        let host = decode(&encode(1, &series));
+        assert_eq!(host["series"].as_array().unwrap().len(), 1);
+        assert!(host.get("integration").is_none());
     }
 
     #[test]

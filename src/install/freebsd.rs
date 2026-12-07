@@ -1,4 +1,4 @@
-//! Where the FreeBSD package (OPNsense, pfSense; docs/topology/PLAN.md,
+//! Where the FreeBSD package (OPNsense, pfSense; apps/web/src/features/topology/README.md,
 //! T13.5d) keeps things. Nothing here installs: `pkg add` and install.sh do,
 //! with `packaging/freebsd/` (the rc.d script, the package and its install
 //! script). The agent only needs to know the paths, to name them.

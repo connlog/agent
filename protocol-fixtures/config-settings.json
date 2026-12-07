@@ -12,6 +12,12 @@
       "since": "1.26.0"
     },
     {
+      "name": "monitor-only",
+      "key": "CONNLOG_MONITOR_ONLY",
+      "kind": "switch",
+      "since": "1.34.0"
+    },
+    {
       "name": "discovery",
       "key": "CONNLOG_DISCOVERY",
       "kind": "level",
@@ -23,6 +29,13 @@
     { "name": "sweep-routed", "key": "CONNLOG_SWEEP_ROUTED", "kind": "switch" },
     { "name": "checks", "key": "CONNLOG_CHECKS", "kind": "switch" },
     { "name": "collector", "key": "CONNLOG_COLLECTOR", "kind": "switch" },
+    {
+      "name": "watch-units",
+      "key": "CONNLOG_WATCH_UNITS",
+      "kind": "units",
+      "since": "1.35.0"
+    },
+    { "name": "docker", "key": "CONNLOG_DOCKER", "kind": "switch", "since": "1.35.0" },
     { "name": "bmc-endpoint", "key": "CONNLOG_BMC_ENDPOINT", "kind": "address" },
     { "name": "bmc-username", "key": "CONNLOG_BMC_USERNAME", "kind": "text" },
     { "name": "bmc-poll-interval", "key": "CONNLOG_BMC_POLL_INTERVAL_SECS", "kind": "seconds" },

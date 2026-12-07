@@ -1,5 +1,5 @@
 //! One rtnetlink dump, for what the passive discovery level reads from the
-//! kernel (docs/topology/PLAN.md, T8.2 and T8.3): the host's links (VLAN ids,
+//! kernel (apps/web/src/features/topology/README.md, T8.2 and T8.3): the host's links (VLAN ids,
 //! `features::vlan`) and its neighbour table (`features::neighbours`).
 //!
 //! A dump request (`RTM_GETLINK`, `RTM_GETNEIGH`) needs no privilege, which

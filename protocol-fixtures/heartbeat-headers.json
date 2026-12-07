@@ -188,6 +188,26 @@
     "invalid": ["", "true", "on"]
   },
   {
+    "description": "Whether root has made this host monitor only (CONNLOG_MONITOR_ONLY in the root-only agent.conf): the agent then refuses remote reboot, remote removal and quick actions, and its discovery and checks are off, so X-Remote-Reboot, X-Discovery and X-Checks say so too. Sent by the daemon on every heartbeat; absent from agents that predate the lock (1.34.0), which are not monitor only.",
+    "header": "X-Monitor-Only",
+    "valid": [
+      {
+        "sent": "enabled",
+        "read": "enabled"
+      },
+      {
+        "sent": "disabled",
+        "read": "disabled"
+      },
+      {
+        "agent": false,
+        "sent": " Enabled ",
+        "read": "enabled"
+      }
+    ],
+    "invalid": ["", "true", "on", "enabled,disabled"]
+  },
+  {
     "description": "Whether this host is a collector, reading the customer's own equipment through integrations (CONNLOG_COLLECTOR in the root-only agent.conf). Sent by the daemon on every heartbeat; absent from agents that predate integrations.",
     "header": "X-Collector",
     "valid": [
@@ -315,5 +335,31 @@
       { "agent": false, "sent": " Proxmox=ON , zfs=on ", "read": { "proxmox": true } }
     ],
     "invalid": ["", "proxmox", "proxmox=yes", "proxmox=on,,zfs=off", "zfs=on"]
+  },
+  {
+    "description": "The host's hardware identity (O.1): keyed SHA-256 hashes of the firmware's system UUID, in both byte orders, and of its serial number, sent only on the heartbeat after the platform asked. Never the values themselves; a placeholder the firmware leaves (an all-zero UUID, \"To Be Filled By O.E.M.\") is left out.",
+    "header": "X-System-Ids",
+    "valid": [
+      {
+        "sent": "d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b,ab7ce90289e9de92d9118278532499d0a79371b684cbcec09f94bb78f9bfb03a,4fe474c59848b03a2aa71c69dd252aeae241b0b1e3d6a6acfe40ab62cd0a1650",
+        "read": [
+          "d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b",
+          "ab7ce90289e9de92d9118278532499d0a79371b684cbcec09f94bb78f9bfb03a",
+          "4fe474c59848b03a2aa71c69dd252aeae241b0b1e3d6a6acfe40ab62cd0a1650"
+        ]
+      },
+      {
+        "sent": "4fe474c59848b03a2aa71c69dd252aeae241b0b1e3d6a6acfe40ab62cd0a1650",
+        "read": ["4fe474c59848b03a2aa71c69dd252aeae241b0b1e3d6a6acfe40ab62cd0a1650"]
+      }
+    ],
+    "invalid": [
+      "",
+      "D67BD887E0DCA75572AC1B7D55A34BA82B6FB8CF649D2ECEC824FD948B07C34B",
+      "d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b,d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b",
+      "d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b,ab7ce90289e9de92d9118278532499d0a79371b684cbcec09f94bb78f9bfb03a,4fe474c59848b03a2aa71c69dd252aeae241b0b1e3d6a6acfe40ab62cd0a1650,d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c340",
+      "not-a-hash",
+      "d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b;ab7ce90289e9de92d9118278532499d0a79371b684cbcec09f94bb78f9bfb03a"
+    ]
   }
 ]

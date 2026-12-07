@@ -1,4 +1,4 @@
-//! Proxmox VE (docs/topology/PLAN.md, T10.1): nodes, guests, bridges and
+//! Proxmox VE (apps/web/src/features/topology/README.md, T10.1): nodes, guests, bridges and
 //! VLAN tags, read through its REST API with an API token whose role only
 //! reads (`PVEAuditor`). Read-only: the agent only ever sends GET. From
 //! 1.33.0 also what each node and guest uses, and the cluster's storage and

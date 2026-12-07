@@ -1570,6 +1570,238 @@
           }
         ]
       }
+    },
+    {
+      "description": "A Dell iDRAC read over Redfish (O.1): the one server it manages, by its hashed UUID and serial and powered on, a fan that stopped, a drive predicting failure. No serial number of the drive: the workspace takes no device names.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "r650-idrac",
+            "kind": "redfish",
+            "error": null,
+            "redfish": {
+              "controller": {
+                "model": "14G Monolithic",
+                "firmware": "7.00.00.171"
+              },
+              "systems": [
+                {
+                  "key": "System.Embedded.1",
+                  "ids": [
+                    "d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b",
+                    "ab7ce90289e9de92d9118278532499d0a79371b684cbcec09f94bb78f9bfb03a",
+                    "4fe474c59848b03a2aa71c69dd252aeae241b0b1e3d6a6acfe40ab62cd0a1650"
+                  ],
+                  "manufacturer": "Dell Inc.",
+                  "model": "PowerEdge R650",
+                  "powerState": "on",
+                  "health": "WARNING"
+                }
+              ],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system/System.Embedded.1",
+                  "name": "System",
+                  "health": "WARNING",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "manufacturer": "Dell Inc.",
+                    "model": "PowerEdge R650",
+                    "power_state": "On"
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "Disk.Bay.0:Enclosure.Internal.0-1:RAID.Integrated.1-1",
+                  "name": "Physical Disk 0:1:0",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "model": "MZ7KH480HAHQ0D3",
+                    "media_type": "SSD",
+                    "capacity_bytes": 479559942144,
+                    "media_life_left_percent": 3
+                  }
+                },
+                {
+                  "type": "fan",
+                  "key": "System.Embedded.1/fan/Fan.Embedded.3A",
+                  "name": "System Board Fan3A",
+                  "health": "CRITICAL",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading": 0,
+                    "reading_units": "RPM"
+                  }
+                },
+                {
+                  "type": "psu",
+                  "key": "System.Embedded.1/psu/PSU.Slot.1",
+                  "name": "PS1 Status",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "model": "PWR SPLY,800W,RDNT,LTON",
+                    "line_input_voltage": 230,
+                    "power_output_watts": 212
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "read": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "r650-idrac",
+            "kind": "redfish",
+            "error": null,
+            "redfish": {
+              "controller": {
+                "model": "14G Monolithic",
+                "firmware": "7.00.00.171"
+              },
+              "systems": [
+                {
+                  "key": "System.Embedded.1",
+                  "ids": [
+                    "d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b",
+                    "ab7ce90289e9de92d9118278532499d0a79371b684cbcec09f94bb78f9bfb03a",
+                    "4fe474c59848b03a2aa71c69dd252aeae241b0b1e3d6a6acfe40ab62cd0a1650"
+                  ],
+                  "manufacturer": "Dell Inc.",
+                  "model": "PowerEdge R650",
+                  "powerState": "on",
+                  "health": "WARNING"
+                }
+              ],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system/System.Embedded.1",
+                  "name": "System",
+                  "health": "WARNING",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "manufacturer": "Dell Inc.",
+                    "model": "PowerEdge R650",
+                    "power_state": "On"
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "Disk.Bay.0:Enclosure.Internal.0-1:RAID.Integrated.1-1",
+                  "name": "Physical Disk 0:1:0",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "model": "MZ7KH480HAHQ0D3",
+                    "media_type": "SSD",
+                    "capacity_bytes": 479559942144,
+                    "media_life_left_percent": 3
+                  }
+                },
+                {
+                  "type": "fan",
+                  "key": "System.Embedded.1/fan/Fan.Embedded.3A",
+                  "name": "System Board Fan3A",
+                  "health": "CRITICAL",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading": 0,
+                    "reading_units": "RPM"
+                  }
+                },
+                {
+                  "type": "psu",
+                  "key": "System.Embedded.1/psu/PSU.Slot.1",
+                  "name": "PS1 Status",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "model": "PWR SPLY,800W,RDNT,LTON",
+                    "line_input_voltage": 230,
+                    "power_output_watts": 212
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "An OpenBMC host that is powered off and says nothing of who it is, beside a controller that refused the password.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "lab-bmc",
+            "kind": "redfish",
+            "error": null,
+            "redfish": {
+              "controller": null,
+              "systems": [
+                {
+                  "key": "1",
+                  "ids": [],
+                  "manufacturer": null,
+                  "model": null,
+                  "powerState": "off",
+                  "health": "UNKNOWN"
+                }
+              ],
+              "components": []
+            }
+          },
+          {
+            "name": "ilo",
+            "kind": "redfish",
+            "error": "auth"
+          }
+        ]
+      },
+      "read": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "lab-bmc",
+            "kind": "redfish",
+            "error": null,
+            "redfish": {
+              "controller": null,
+              "systems": [
+                {
+                  "key": "1",
+                  "ids": [],
+                  "manufacturer": null,
+                  "model": null,
+                  "powerState": "off",
+                  "health": "UNKNOWN"
+                }
+              ],
+              "components": []
+            }
+          },
+          {
+            "name": "ilo",
+            "kind": "redfish",
+            "error": "auth"
+          }
+        ]
+      }
     }
   ],
   "invalid": [
@@ -3324,6 +3556,535 @@
                 {
                   "cidr": "10.0.20.1/24",
                   "port": 2
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A system's identity as the UUID itself, not its hash.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "bmc",
+            "kind": "redfish",
+            "error": null,
+            "redfish": {
+              "controller": {
+                "model": "14G Monolithic",
+                "firmware": "7.00.00.171"
+              },
+              "systems": [
+                {
+                  "key": "System.Embedded.1",
+                  "ids": ["4c4c4544-0042-3510-8051-b4c04f4d4e32"],
+                  "manufacturer": "Dell Inc.",
+                  "model": "PowerEdge R650",
+                  "powerState": "on",
+                  "health": "WARNING"
+                }
+              ],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system/System.Embedded.1",
+                  "name": "System",
+                  "health": "WARNING",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "manufacturer": "Dell Inc.",
+                    "model": "PowerEdge R650",
+                    "power_state": "On"
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "Disk.Bay.0:Enclosure.Internal.0-1:RAID.Integrated.1-1",
+                  "name": "Physical Disk 0:1:0",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "model": "MZ7KH480HAHQ0D3",
+                    "media_type": "SSD",
+                    "capacity_bytes": 479559942144,
+                    "media_life_left_percent": 3
+                  }
+                },
+                {
+                  "type": "fan",
+                  "key": "System.Embedded.1/fan/Fan.Embedded.3A",
+                  "name": "System Board Fan3A",
+                  "health": "CRITICAL",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading": 0,
+                    "reading_units": "RPM"
+                  }
+                },
+                {
+                  "type": "psu",
+                  "key": "System.Embedded.1/psu/PSU.Slot.1",
+                  "name": "PS1 Status",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "model": "PWR SPLY,800W,RDNT,LTON",
+                    "line_input_voltage": 230,
+                    "power_output_watts": 212
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A power state in Redfish's own capitals.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "bmc",
+            "kind": "redfish",
+            "error": null,
+            "redfish": {
+              "controller": {
+                "model": "14G Monolithic",
+                "firmware": "7.00.00.171"
+              },
+              "systems": [
+                {
+                  "key": "System.Embedded.1",
+                  "ids": [
+                    "d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b",
+                    "ab7ce90289e9de92d9118278532499d0a79371b684cbcec09f94bb78f9bfb03a",
+                    "4fe474c59848b03a2aa71c69dd252aeae241b0b1e3d6a6acfe40ab62cd0a1650"
+                  ],
+                  "manufacturer": "Dell Inc.",
+                  "model": "PowerEdge R650",
+                  "powerState": "On",
+                  "health": "WARNING"
+                }
+              ],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system/System.Embedded.1",
+                  "name": "System",
+                  "health": "WARNING",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "manufacturer": "Dell Inc.",
+                    "model": "PowerEdge R650",
+                    "power_state": "On"
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "Disk.Bay.0:Enclosure.Internal.0-1:RAID.Integrated.1-1",
+                  "name": "Physical Disk 0:1:0",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "model": "MZ7KH480HAHQ0D3",
+                    "media_type": "SSD",
+                    "capacity_bytes": 479559942144,
+                    "media_life_left_percent": 3
+                  }
+                },
+                {
+                  "type": "fan",
+                  "key": "System.Embedded.1/fan/Fan.Embedded.3A",
+                  "name": "System Board Fan3A",
+                  "health": "CRITICAL",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading": 0,
+                    "reading_units": "RPM"
+                  }
+                },
+                {
+                  "type": "psu",
+                  "key": "System.Embedded.1/psu/PSU.Slot.1",
+                  "name": "PS1 Status",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "model": "PWR SPLY,800W,RDNT,LTON",
+                    "line_input_voltage": 230,
+                    "power_output_watts": 212
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A health word of its own.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "bmc",
+            "kind": "redfish",
+            "error": null,
+            "redfish": {
+              "controller": {
+                "model": "14G Monolithic",
+                "firmware": "7.00.00.171"
+              },
+              "systems": [
+                {
+                  "key": "System.Embedded.1",
+                  "ids": [
+                    "d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b",
+                    "ab7ce90289e9de92d9118278532499d0a79371b684cbcec09f94bb78f9bfb03a",
+                    "4fe474c59848b03a2aa71c69dd252aeae241b0b1e3d6a6acfe40ab62cd0a1650"
+                  ],
+                  "manufacturer": "Dell Inc.",
+                  "model": "PowerEdge R650",
+                  "powerState": "on",
+                  "health": "WARNING"
+                }
+              ],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system/System.Embedded.1",
+                  "name": "System",
+                  "health": "WARNING",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "manufacturer": "Dell Inc.",
+                    "model": "PowerEdge R650",
+                    "power_state": "On"
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "Disk.Bay.0:Enclosure.Internal.0-1:RAID.Integrated.1-1",
+                  "name": "Physical Disk 0:1:0",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "model": "MZ7KH480HAHQ0D3",
+                    "media_type": "SSD",
+                    "capacity_bytes": 479559942144,
+                    "media_life_left_percent": 3
+                  }
+                },
+                {
+                  "type": "fan",
+                  "key": "System.Embedded.1/fan/Fan.Embedded.3A",
+                  "name": "System Board Fan3A",
+                  "health": "Degraded",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading": 0,
+                    "reading_units": "RPM"
+                  }
+                },
+                {
+                  "type": "psu",
+                  "key": "System.Embedded.1/psu/PSU.Slot.1",
+                  "name": "PS1 Status",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "model": "PWR SPLY,800W,RDNT,LTON",
+                    "line_input_voltage": 230,
+                    "power_output_watts": 212
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A component's attribute that is an object.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "bmc",
+            "kind": "redfish",
+            "error": null,
+            "redfish": {
+              "controller": {
+                "model": "14G Monolithic",
+                "firmware": "7.00.00.171"
+              },
+              "systems": [
+                {
+                  "key": "System.Embedded.1",
+                  "ids": [
+                    "d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b",
+                    "ab7ce90289e9de92d9118278532499d0a79371b684cbcec09f94bb78f9bfb03a",
+                    "4fe474c59848b03a2aa71c69dd252aeae241b0b1e3d6a6acfe40ab62cd0a1650"
+                  ],
+                  "manufacturer": "Dell Inc.",
+                  "model": "PowerEdge R650",
+                  "powerState": "on",
+                  "health": "WARNING"
+                }
+              ],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system/System.Embedded.1",
+                  "name": "System",
+                  "health": "WARNING",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "manufacturer": "Dell Inc.",
+                    "model": "PowerEdge R650",
+                    "power_state": "On"
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "Disk.Bay.0:Enclosure.Internal.0-1:RAID.Integrated.1-1",
+                  "name": "Physical Disk 0:1:0",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "model": "MZ7KH480HAHQ0D3",
+                    "media_type": "SSD",
+                    "capacity_bytes": 479559942144,
+                    "media_life_left_percent": 3,
+                    "location": {
+                      "bay": 1
+                    }
+                  }
+                },
+                {
+                  "type": "fan",
+                  "key": "System.Embedded.1/fan/Fan.Embedded.3A",
+                  "name": "System Board Fan3A",
+                  "health": "CRITICAL",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading": 0,
+                    "reading_units": "RPM"
+                  }
+                },
+                {
+                  "type": "psu",
+                  "key": "System.Embedded.1/psu/PSU.Slot.1",
+                  "name": "PS1 Status",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "model": "PWR SPLY,800W,RDNT,LTON",
+                    "line_input_voltage": 230,
+                    "power_output_watts": 212
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "The same component twice.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "bmc",
+            "kind": "redfish",
+            "error": null,
+            "redfish": {
+              "controller": {
+                "model": "14G Monolithic",
+                "firmware": "7.00.00.171"
+              },
+              "systems": [
+                {
+                  "key": "System.Embedded.1",
+                  "ids": [
+                    "d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b",
+                    "ab7ce90289e9de92d9118278532499d0a79371b684cbcec09f94bb78f9bfb03a",
+                    "4fe474c59848b03a2aa71c69dd252aeae241b0b1e3d6a6acfe40ab62cd0a1650"
+                  ],
+                  "manufacturer": "Dell Inc.",
+                  "model": "PowerEdge R650",
+                  "powerState": "on",
+                  "health": "WARNING"
+                }
+              ],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system/System.Embedded.1",
+                  "name": "System",
+                  "health": "WARNING",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "manufacturer": "Dell Inc.",
+                    "model": "PowerEdge R650",
+                    "power_state": "On"
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "Disk.Bay.0:Enclosure.Internal.0-1:RAID.Integrated.1-1",
+                  "name": "Physical Disk 0:1:0",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "model": "MZ7KH480HAHQ0D3",
+                    "media_type": "SSD",
+                    "capacity_bytes": 479559942144,
+                    "media_life_left_percent": 3
+                  }
+                },
+                {
+                  "type": "fan",
+                  "key": "System.Embedded.1/fan/Fan.Embedded.3A",
+                  "name": "System Board Fan3A",
+                  "health": "CRITICAL",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading": 0,
+                    "reading_units": "RPM"
+                  }
+                },
+                {
+                  "type": "psu",
+                  "key": "System.Embedded.1/psu/PSU.Slot.1",
+                  "name": "PS1 Status",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "model": "PWR SPLY,800W,RDNT,LTON",
+                    "line_input_voltage": 230,
+                    "power_output_watts": 212
+                  }
+                },
+                {
+                  "type": "fan",
+                  "key": "System.Embedded.1/fan/Fan.Embedded.3A",
+                  "name": "System Board Fan3A",
+                  "health": "CRITICAL",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading": 0,
+                    "reading_units": "RPM"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A component kind the agent does not name.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "bmc",
+            "kind": "redfish",
+            "error": null,
+            "redfish": {
+              "controller": {
+                "model": "14G Monolithic",
+                "firmware": "7.00.00.171"
+              },
+              "systems": [
+                {
+                  "key": "System.Embedded.1",
+                  "ids": [
+                    "d67bd887e0dca75572ac1b7d55a34ba82b6fb8cf649d2ecec824fd948b07c34b",
+                    "ab7ce90289e9de92d9118278532499d0a79371b684cbcec09f94bb78f9bfb03a",
+                    "4fe474c59848b03a2aa71c69dd252aeae241b0b1e3d6a6acfe40ab62cd0a1650"
+                  ],
+                  "manufacturer": "Dell Inc.",
+                  "model": "PowerEdge R650",
+                  "powerState": "on",
+                  "health": "WARNING"
+                }
+              ],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system/System.Embedded.1",
+                  "name": "System",
+                  "health": "WARNING",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "manufacturer": "Dell Inc.",
+                    "model": "PowerEdge R650",
+                    "power_state": "On"
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "Disk.Bay.0:Enclosure.Internal.0-1:RAID.Integrated.1-1",
+                  "name": "Physical Disk 0:1:0",
+                  "health": "OK",
+                  "state": "Enabled",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "model": "MZ7KH480HAHQ0D3",
+                    "media_type": "SSD",
+                    "capacity_bytes": 479559942144,
+                    "media_life_left_percent": 3
+                  }
+                },
+                {
+                  "type": "fan",
+                  "key": "System.Embedded.1/fan/Fan.Embedded.3A",
+                  "name": "System Board Fan3A",
+                  "health": "CRITICAL",
+                  "state": "Enabled",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading": 0,
+                    "reading_units": "RPM"
+                  }
+                },
+                {
+                  "type": "memory",
+                  "key": "System.Embedded.1/psu/PSU.Slot.2",
+                  "name": "PS2 Status",
+                  "health": "OK",
+                  "state": "Absent",
+                  "failurePredicted": false,
+                  "attributes": {}
                 }
               ]
             }

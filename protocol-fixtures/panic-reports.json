@@ -1,0 +1,140 @@
+{
+  "description": "An agent's report of its own panic, as it posts it to POST /api/agents/panic (agent 1.35+) after the platform answers again. message is the panic's text only when it is fixed text in the binary, else null; count is the panics since the last report. The agent's half is panic_report.rs's tests (it encodes `encodes` and cuts to the bounds); the platform's is panics.test.ts.",
+  "encodes": {
+    "parts": {
+      "agentVersion": "1.35.0",
+      "location": "src/features/metrics.rs:120:9",
+      "message": "attempt to divide by zero",
+      "thread": "sampler",
+      "panickedAt": 1765000000,
+      "count": 3
+    },
+    "upload": {
+      "version": 1,
+      "agentVersion": "1.35.0",
+      "location": "src/features/metrics.rs:120:9",
+      "message": "attempt to divide by zero",
+      "thread": "sampler",
+      "panickedAt": 1765000000,
+      "count": 3
+    }
+  },
+  "valid": [
+    {
+      "description": "A fixed message on a named thread.",
+      "upload": {
+        "version": 1,
+        "agentVersion": "1.35.0",
+        "location": "src/features/metrics.rs:120:9",
+        "message": "attempt to divide by zero",
+        "thread": "sampler",
+        "panickedAt": 1765000000,
+        "count": 3
+      },
+      "read": {
+        "version": 1,
+        "agentVersion": "1.35.0",
+        "location": "src/features/metrics.rs:120:9",
+        "message": "attempt to divide by zero",
+        "thread": "sampler",
+        "panickedAt": 1765000000,
+        "count": 3
+      }
+    },
+    {
+      "description": "A message formatted at run time, withheld; the main thread has no name to send.",
+      "upload": {
+        "version": 1,
+        "agentVersion": "1.35.0-rc.1",
+        "location": "/rustc/abc/library/core/src/option.rs:2012:5",
+        "message": null,
+        "thread": null,
+        "panickedAt": 1765000000,
+        "count": 1
+      },
+      "read": {
+        "version": 1,
+        "agentVersion": "1.35.0-rc.1",
+        "location": "/rustc/abc/library/core/src/option.rs:2012:5",
+        "message": null,
+        "thread": null,
+        "panickedAt": 1765000000,
+        "count": 1
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "description": "Another format version.",
+      "upload": {
+        "version": 2,
+        "agentVersion": "1.35.0",
+        "location": "a.rs:1:1",
+        "message": null,
+        "thread": null,
+        "panickedAt": 1,
+        "count": 1
+      }
+    },
+    {
+      "description": "A location without its line and column.",
+      "upload": {
+        "version": 1,
+        "agentVersion": "1.35.0",
+        "location": "src/main.rs",
+        "message": null,
+        "thread": null,
+        "panickedAt": 1,
+        "count": 1
+      }
+    },
+    {
+      "description": "A message with a line break, which no fixed panic text needs.",
+      "upload": {
+        "version": 1,
+        "agentVersion": "1.35.0",
+        "location": "a.rs:1:1",
+        "message": "two\nlines",
+        "thread": null,
+        "panickedAt": 1,
+        "count": 1
+      }
+    },
+    {
+      "description": "A message longer than the bound.",
+      "upload": {
+        "version": 1,
+        "agentVersion": "1.35.0",
+        "location": "a.rs:1:1",
+        "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "thread": null,
+        "panickedAt": 1,
+        "count": 1
+      }
+    },
+    {
+      "description": "No panics counted.",
+      "upload": {
+        "version": 1,
+        "agentVersion": "1.35.0",
+        "location": "a.rs:1:1",
+        "message": null,
+        "thread": null,
+        "panickedAt": 1,
+        "count": 0
+      }
+    },
+    {
+      "description": "A version that is not one.",
+      "upload": {
+        "version": 1,
+        "agentVersion": "latest",
+        "location": "a.rs:1:1",
+        "message": null,
+        "thread": null,
+        "panickedAt": 1,
+        "count": 1
+      }
+    }
+  ]
+}

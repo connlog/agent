@@ -9,10 +9,12 @@ use anyhow::{Context, Result};
 use crate::features::checks::CONF_CHECKS;
 use crate::features::discovery::{DiscoveryLevel, CONF_DISCOVERY};
 use crate::features::integrations::CONF_COLLECTOR;
+use crate::features::monitor_only::CONF_MONITOR_ONLY;
 use crate::features::network_map::{
     parse_ports, parse_site, CONF_NETWORK_MAP, CONF_NETWORK_MAP_PORTS, CONF_NETWORK_SITE,
     CONF_PROBE_PUBLIC, CONF_SWEEP_ROUTED,
 };
+use crate::features::series::{parse_watched, CONF_DOCKER, CONF_WATCH_UNITS};
 use crate::install::conf::Host;
 
 /// One setting.
@@ -47,6 +49,9 @@ pub enum Kind {
     Address,
     /// Plain text: the BMC's user.
     Text,
+    /// systemd unit names, a comma list; the agent leaves out what it
+    /// cannot watch.
+    Units,
     /// Whole seconds; anything else and the agent refuses to start.
     Seconds,
     /// Never on a command line and never shown: asked for, or read from stdin.
@@ -87,6 +92,14 @@ pub const SETTINGS: &[Setting] = &[
         title: "Hold updates",
         about: "Stay on this version until someone runs `connlog-agent update`",
         sends: "Nothing more is sent. The agent stops installing new releases by itself, security fixes included: run `sudo connlog-agent update` to move it.",
+    },
+    Setting {
+        name: "monitor-only",
+        key: CONF_MONITOR_ONLY,
+        kind: Kind::Switch { strict: true },
+        title: "Monitor only",
+        about: "Only report: refuse everything the dashboard could ask this host to do",
+        sends: "Nothing more is sent. The agent refuses reboot, removal and quick actions from the dashboard, and its discovery and checks are off, whatever the other settings say. Readings and signed updates continue; only root on this host can lift it.",
     },
     Setting {
         name: "discovery",
@@ -143,6 +156,22 @@ pub const SETTINGS: &[Setting] = &[
         title: "Collector",
         about: "Read the integrations set up on this host",
         sends: "Reads the integrations in /etc/connlog/integrations.d every five minutes while ConnLog asks, and sends what they report. Their credentials stay on this host.",
+    },
+    Setting {
+        name: "watch-units",
+        key: CONF_WATCH_UNITS,
+        kind: Kind::Units,
+        title: "Watched units",
+        about: "systemd units ConnLog watches: an incident when one is not running",
+        sends: "Each named unit's name, whether it is running and how many times systemd restarted it, every minute. At most 8; `nginx` means nginx.service.",
+    },
+    Setting {
+        name: "docker",
+        key: CONF_DOCKER,
+        kind: Kind::Switch { strict: true },
+        title: "Docker containers",
+        about: "Read this host's Docker containers from the Docker socket",
+        sends: "Every minute: how many containers run, restart, are paused or stopped, and for up to 16 by name whether each runs, its restarts, CPU and memory. Never an image, a command, an environment or a log. Read-only, but it needs the docker group (`sudo usermod -aG docker connlog-agent`), and that group can control every container: it is root on this host.",
     },
     Setting {
         name: "bmc-endpoint",
@@ -282,6 +311,7 @@ impl Setting {
                     .join(",")
             }),
             Kind::Address => valid_address(value).map(|()| value.to_string()),
+            Kind::Units => parse_watched(value).map(|units| units.join(",")),
             Kind::Text => Ok(value.to_string()),
             Kind::Seconds => value
                 .parse::<u64>()
@@ -444,6 +474,9 @@ fn judge_line(key: &str, value: &str) -> Option<(bool, String)> {
         Kind::Address => valid_address(value)
             .err()
             .map(|e| (true, format!("{e}: the agent polls no BMC"))),
+        Kind::Units => parse_watched(value)
+            .err()
+            .map(|e| (true, format!("{e}: the agent watches only the others"))),
         Kind::Seconds if !value.is_empty() => match value.parse::<u64>() {
             Err(_) => Some((
                 true,
@@ -734,6 +767,11 @@ mod tests {
         assert!(get("bmc-poll-interval").parse("5m").is_err());
         assert!(get("bmc-password").parse("hunter2").is_err());
         assert!(get("token").parse("agent_x").is_err());
+        assert_eq!(
+            get("watch-units").parse("nginx, cron.timer").as_deref(),
+            Ok("nginx.service,cron.timer")
+        );
+        assert!(get("watch-units").parse("--now").is_err());
         // Its line's key works too.
         assert_eq!(find("CONNLOG_CHECKS").unwrap().name, "checks");
     }

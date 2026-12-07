@@ -206,5 +206,17 @@
         "ssdp": true
       }
     }
+  },
+  {
+    "description": "The workspace reads a management controller over Redfish (O.1): the next heartbeat carries X-System-Ids. An agent that does not know the field ignores it.",
+    "response": {
+      "ok": true,
+      "server_time": "2026-12-06T12:00:00.000Z",
+      "expected_interval_seconds": 60,
+      "uninstall": false,
+      "reboot": false,
+      "update": null,
+      "system_ids": true
+    }
   }
 ]

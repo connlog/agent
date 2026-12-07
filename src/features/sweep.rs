@@ -1,4 +1,4 @@
-//! Subnet sweeps (docs/topology/PLAN.md, T12.1, the `active` level): what a
+//! Subnet sweeps (apps/web/src/features/topology/README.md, T12.1, the `active` level): what a
 //! host does with the `sweep_request` a heartbeat answer carries. Only at
 //! `active`, the lower of the host's own ceiling and what the console
 //! allows; below it a request is answered `not-active` and nothing is sent

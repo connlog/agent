@@ -1,4 +1,4 @@
-//! Reachability probes for the network map (docs/topology/PLAN.md,
+//! Reachability probes for the network map (apps/web/src/features/topology/README.md,
 //! guarantee 3): what an opted-in agent does with the `probe_request` a
 //! heartbeat answer carries.
 //!

@@ -1,4 +1,4 @@
-//! The host's discovery ceiling (docs/topology/PLAN.md, "Discovery levels"):
+//! The host's discovery ceiling (apps/web/src/features/topology/README.md, "Discovery levels"):
 //! how much this host may find out about its network, set by its root in
 //! `/etc/connlog/agent.conf` and never by the platform. The console chooses a
 //! level at or below it per host; the platform cannot raise it.
