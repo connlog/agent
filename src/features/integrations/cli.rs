@@ -221,6 +221,7 @@ fn add(integration: Integration, collector: bool) -> Result<()> {
     if let Some(line) = summary_of(&state) {
         println!("{name}: {line}");
     }
+    warn_rights(&integration);
     match crate::platform::Packaging::current() {
         crate::platform::Packaging::Docker => {
             // The container's environment is its settings: nothing to write.
@@ -455,7 +456,33 @@ fn test(name: &str) -> Result<()> {
         "{name}: {}",
         summary_of(&state).unwrap_or_else(|| "read".into())
     );
+    warn_rights(&integration);
     Ok(())
+}
+
+/// A controller's account that can do more than read is said where it is
+/// set up and tested; it is kept all the same, since the agent only reads.
+fn warn_rights(integration: &Integration) {
+    let Access::Https {
+        url,
+        token_id: user,
+        token_secret: password,
+        fingerprint,
+    } = &integration.access
+    else {
+        return;
+    };
+    if integration.kind != Kind::Redfish {
+        return;
+    }
+    let Ok(api) = redfish::HttpApi::new(url, user, password, *fingerprint) else {
+        return;
+    };
+    let rights = redfish::rights(&api, user);
+    match crate::features::bmc::rights_warning(user, &rights) {
+        Some(line) => eprintln!("Warning: {line}"),
+        None => println!("{}: the account {user} is read-only", integration.name),
+    }
 }
 
 fn remove(name: &str) -> Result<()> {

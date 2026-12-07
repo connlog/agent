@@ -117,7 +117,7 @@ installer again); the agent never replaces its own binary there, and `install`, 
 | `CONNLOG_HOST_ROOT`               | Where the host's root is mounted when the agent does not run in it (`/host` in the image): disks and the machine id are read through it. Only an absolute path other than `/` that exists counts. |
 | `CONNLOG_ALLOWED_ENDPOINT_DOMAINS`| Comma-separated extra domains the agent will trust for heartbeat **endpoint assignments** (see below), in addition to `connlog.com`; only relevant for self-hosted/regional setups |
 | `CONNLOG_BMC_ENDPOINT`            | Optional. The Redfish endpoint of this machine's BMC (iDRAC, iLO, OpenBMC), e.g. `https://10.0.0.120`. With the username and password below, the agent polls it for hardware health (drives, volumes, controllers, fans, PSUs, temperatures) and reports it to ConnLog. Also set by `install --bmc-endpoint ...`. |
-| `CONNLOG_BMC_USERNAME`, `CONNLOG_BMC_PASSWORD` | BMC credentials. Stored in `/etc/connlog/agent.conf` (0600 root), sent only to the configured BMC origin, never to ConnLog. |
+| `CONNLOG_BMC_USERNAME`, `CONNLOG_BMC_PASSWORD` | BMC credentials, for a read-only account: the agent logs a warning at start when the controller says the account can do more. Stored in `/etc/connlog/agent.conf` (0600 root), sent only to the configured BMC origin, never to ConnLog. |
 | `CONNLOG_BMC_POLL_INTERVAL_SECS`  | How often the BMC is polled (clamped to a sane range).                                                                                                                             |
 | `CONNLOG_BMC_INSECURE_TLS`        | `true` to accept the BMC's self-signed certificate. Applies to the BMC connection only, never to ConnLog traffic.                                                                  |
 
@@ -162,7 +162,7 @@ sudo connlog-agent refresh-service --restart
 # it. Works the same on OPNsense, pfSense and FreeBSD; in Docker it prints the -e flags instead.
 sudo connlog-agent config set hostname=on discovery=passive checks=on
 # A password is never typed on the command line: name it without a value to be asked for it
-sudo connlog-agent config set bmc-endpoint=https://10.0.0.120 bmc-username=root bmc-password
+sudo connlog-agent config set bmc-endpoint=https://10.0.0.120 bmc-username=monitor bmc-password
 # Clear a setting with an empty value
 sudo connlog-agent config set network-site=
 
@@ -212,7 +212,8 @@ sudo connlog-agent integration add fw --kind opnsense --url https://10.0.0.1 --k
 sudo connlog-agent integration add core --kind snmp --url snmp://10.0.0.2 --snmp-version 3 --user connlog
 # A server's management controller over Redfish (iDRAC, iLO, OpenBMC), with a
 # ReadOnly account on it; the password is asked for. ConnLog links it to that
-# server's own agent by hashes of the machine's UUID and serial number.
+# server's own agent by hashes of the machine's UUID and serial number. `add` and
+# `test` warn when the account can do more than read.
 sudo connlog-agent integration add r650-idrac --kind redfish --url https://10.0.0.120 --user connlog
 
 # The discovery ceiling directly (off, peers, passive, active)

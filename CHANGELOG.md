@@ -6,6 +6,21 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.36.0] — 2026-12-07
+
+### Added
+
+- **A BMC account that can do more than read is said where it is set up.**
+  `integration add --kind redfish` and `integration test` read the
+  controller's own account and role (`AccountService`, with GETs alone, as
+  every other request to a BMC) and warn when the account holds any
+  privilege past logging in and changing its own password, naming the role
+  and what it adds, or when the controller does not show it. HPE iLO's
+  per-account privileges count as well as the role's. The on-host poller
+  (`CONNLOG_BMC_*`) logs the same once when it starts. The account is kept
+  either way: the agent only reads, and the warning is about what a copy of
+  the password could do.
+
 ## [1.35.1] — 2026-12-07
 
 ### Security

@@ -635,6 +635,11 @@ impl RedfishClient {
         let mut fetch = |path: &str| self.get_json(path);
         walk(&mut fetch, self.include_identifiers, false).map(|w| w.components)
     }
+
+    fn rights(&self) -> Rights {
+        let mut fetch = |path: &str| self.get_json(path);
+        account_rights(&mut fetch, &self.config.username)
+    }
 }
 
 // ── The Redfish walk, shared with the collector's integration ──────
@@ -854,6 +859,160 @@ fn walk_storage<E>(
     }
 }
 
+// ── What the account may do ─────────────────────────────────────
+
+/// Requests one check may make: the account service, its accounts (iDRAC
+/// has 16 slots, iLO and OpenBMC fewer in practice) and a role.
+const MAX_ACCOUNT_REQUESTS: usize = 40;
+
+/// The standard privileges a read-only role holds: logging in, and changing
+/// its own password (Redfish's `ReadOnly` role, DSP8011).
+const READ_ONLY_PRIVILEGES: [&str; 2] = ["Login", "ConfigureSelf"];
+
+/// What the account the agent reads with may do on the controller. The agent
+/// only ever sends GET, so this is about what a leaked copy of the password
+/// could do, not about what the agent does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rights {
+    /// No privilege beyond logging in and changing its own password.
+    ReadOnly,
+    /// Its role, and the privileges past read-only that it holds (empty when
+    /// only the role's name was readable).
+    More {
+        role: String,
+        privileges: Vec<String>,
+    },
+    /// The controller did not show the account or its role.
+    Unknown,
+}
+
+/// A role name that may stand in a path: Redfish's role ids are words.
+fn path_word(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 64
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn strings(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(|v| v.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|i| i.as_str())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// HPE iLO keeps an account's rights in `Oem.Hpe.Privileges` as well as in
+/// its role, and an account's privileges can be ticked one by one in iLO's
+/// own pages: every one set beyond `LoginPriv` counts.
+fn ilo_privileges(account: &Value) -> Vec<String> {
+    account
+        .pointer("/Oem/Hpe/Privileges")
+        .and_then(|v| v.as_object())
+        .map(|privileges| {
+            privileges
+                .iter()
+                .filter(|(name, set)| name.as_str() != "LoginPriv" && set.as_bool() == Some(true))
+                .map(|(name, _)| name.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What the controller's account `user` may do, read with GETs alone: its
+/// `ManagerAccount` (found by `UserName` among the account service's
+/// accounts), then the `Role` it names. Read once, where the account is set
+/// up and when the poller starts, never on every poll.
+pub(crate) fn account_rights<E>(
+    fetch: &mut dyn FnMut(&str) -> std::result::Result<Value, E>,
+    user: &str,
+) -> Rights {
+    let mut at = Budgeted {
+        fetch,
+        left: MAX_ACCOUNT_REQUESTS,
+    };
+    let service = at.ok("/redfish/v1/AccountService");
+    let accounts_path = service
+        .as_ref()
+        .and_then(|s| odata_ref(s.get("Accounts")))
+        .unwrap_or_else(|| "/redfish/v1/AccountService/Accounts".to_string());
+    let roles_path = service
+        .as_ref()
+        .and_then(|s| odata_ref(s.get("Roles")))
+        .unwrap_or_else(|| "/redfish/v1/AccountService/Roles".to_string());
+    let Some(accounts) = at.ok(&accounts_path) else {
+        return Rights::Unknown;
+    };
+    // A controller that lets a read-only account see only itself answers
+    // the other accounts with an error: they are skipped.
+    let Some(account) = member_refs(&accounts).into_iter().find_map(|path| {
+        at.ok(&path)
+            .filter(|a| str_field(a, "UserName").as_deref() == Some(user))
+    }) else {
+        return Rights::Unknown;
+    };
+    let Some(role) = str_field(&account, "RoleId").filter(|r| !r.is_empty()) else {
+        return Rights::Unknown;
+    };
+    let role_path = odata_ref(account.pointer("/Links/Role")).or_else(|| {
+        path_word(&role).then(|| format!("{}/{role}", roles_path.trim_end_matches('/')))
+    });
+    let mut privileges = ilo_privileges(&account);
+    match role_path.and_then(|path| at.ok(&path)) {
+        Some(role_doc) => {
+            privileges.extend(
+                strings(role_doc.get("AssignedPrivileges"))
+                    .into_iter()
+                    .filter(|p| !READ_ONLY_PRIVILEGES.contains(&p.as_str())),
+            );
+            // Vendor privileges (iDRAC's virtual console, virtual media,
+            // debug commands, …) are never read-only ones.
+            privileges.extend(strings(role_doc.get("OemPrivileges")));
+        }
+        // The role's own document unreadable: its standard name is all
+        // there is to go on, and a custom role's name says nothing.
+        None => match role.as_str() {
+            "ReadOnly" => {}
+            "Administrator" | "Operator" => {
+                return Rights::More { role, privileges };
+            }
+            _ => return Rights::Unknown,
+        },
+    }
+    privileges.sort();
+    privileges.dedup();
+    if privileges.is_empty() {
+        Rights::ReadOnly
+    } else {
+        Rights::More { role, privileges }
+    }
+}
+
+/// One line on what an account other than a read-only one could do, for
+/// where it is set up and the agent's log; `None` for a read-only one.
+pub fn rights_warning(user: &str, rights: &Rights) -> Option<String> {
+    const FIX: &str = "ConnLog only reads, so a read-only account is enough: https://connlog.com/integrations/idrac#account (iDRAC), https://connlog.com/integrations/ilo#account (iLO)";
+    match rights {
+        Rights::ReadOnly => None,
+        Rights::More { role, privileges } if privileges.is_empty() => Some(format!(
+            "The BMC account {user} has the {role} role, which can change the controller. {FIX}"
+        )),
+        Rights::More { role, privileges } => Some(format!(
+            "The BMC account {user} has the {role} role, with {}: it can change the controller. {FIX}",
+            privileges.join(", ")
+        )),
+        Rights::Unknown => Some(format!(
+            "Could not tell whether the BMC account {user} is read-only: the controller did not show it or its role. {FIX}"
+        )),
+    }
+}
+
 // ── Platform reporter ───────────────────────────────────────────
 
 pub(crate) struct PlatformReporter {
@@ -975,6 +1134,12 @@ fn run_poller(
 
     if interruptible_sleep(stop, Duration::from_secs(INITIAL_POLL_DELAY_SECS)).is_err() {
         return;
+    }
+    // Once a start: the account is set up by hand in agent.conf, where
+    // nothing else would say that it can do more than read.
+    match rights_warning(&redfish.config.username, &redfish.rights()) {
+        Some(line) => warn!("{line}"),
+        None => info!("BMC account is read-only"),
     }
 
     loop {
@@ -1500,5 +1665,152 @@ mod tests {
         assert!(component.get("name").is_some());
         assert!(component.get("state").is_some());
         assert!(component["attributes"].is_object());
+    }
+
+    // ── account_rights ──────────────────────────────────────────
+
+    /// A controller as a map of documents; anything else answers 403.
+    fn rights_of(docs: &[(String, Value)], user: &str) -> Rights {
+        let tree: std::collections::HashMap<&str, &Value> = docs
+            .iter()
+            .map(|(path, doc)| (path.as_str(), doc))
+            .collect();
+        let mut fetch = |path: &str| tree.get(path).map(|doc| (*doc).clone()).ok_or(403);
+        account_rights(&mut fetch, user)
+    }
+
+    /// The account service, and one account per `(user, role)`.
+    fn accounts(roles: &[(&str, &str)]) -> Vec<(String, Value)> {
+        let path = |i: usize| format!("/redfish/v1/AccountService/Accounts/{i}");
+        let mut docs = vec![
+            (
+                "/redfish/v1/AccountService".to_string(),
+                json!({
+                    "Accounts": { "@odata.id": "/redfish/v1/AccountService/Accounts" },
+                    "Roles": { "@odata.id": "/redfish/v1/AccountService/Roles" },
+                }),
+            ),
+            (
+                "/redfish/v1/AccountService/Accounts".to_string(),
+                json!({
+                    "Members": (1..=roles.len())
+                        .map(|i| json!({ "@odata.id": path(i) }))
+                        .collect::<Vec<_>>(),
+                }),
+            ),
+        ];
+        for (i, (user, role)) in roles.iter().enumerate() {
+            docs.push((path(i + 1), json!({ "UserName": user, "RoleId": role })));
+        }
+        docs
+    }
+
+    fn role(id: &str, assigned: &[&str], oem: &[&str]) -> (String, Value) {
+        (
+            format!("/redfish/v1/AccountService/Roles/{id}"),
+            json!({ "Id": id, "AssignedPrivileges": assigned, "OemPrivileges": oem }),
+        )
+    }
+
+    #[test]
+    fn a_read_only_role_is_read_only() {
+        let mut docs = accounts(&[("root", "Administrator"), ("monitor", "ReadOnly")]);
+        docs.push(role("ReadOnly", &["Login", "ConfigureSelf"], &[]));
+        assert_eq!(rights_of(&docs, "monitor"), Rights::ReadOnly);
+        assert_eq!(rights_warning("monitor", &Rights::ReadOnly), None);
+    }
+
+    #[test]
+    fn an_administrator_says_what_it_adds() {
+        let mut docs = accounts(&[("root", "Administrator")]);
+        docs.push(role(
+            "Administrator",
+            &[
+                "Login",
+                "ConfigureManager",
+                "ConfigureUsers",
+                "ConfigureComponents",
+            ],
+            &["AccessVirtualConsole"],
+        ));
+        let rights = rights_of(&docs, "root");
+        assert_eq!(
+            rights,
+            Rights::More {
+                role: "Administrator".into(),
+                privileges: vec![
+                    "AccessVirtualConsole".into(),
+                    "ConfigureComponents".into(),
+                    "ConfigureManager".into(),
+                    "ConfigureUsers".into(),
+                ],
+            }
+        );
+        let line = rights_warning("root", &rights).unwrap();
+        assert!(line.contains("root has the Administrator role, with AccessVirtualConsole"));
+        assert!(line.contains("#account"));
+    }
+
+    #[test]
+    fn a_custom_role_is_judged_by_its_privileges() {
+        // iDRAC's custom role: read-only by its privileges, whatever its name.
+        let mut docs = accounts(&[("monitor", "Custom")]);
+        docs.push(role("Custom", &["Login"], &[]));
+        assert_eq!(rights_of(&docs, "monitor"), Rights::ReadOnly);
+        let mut docs = accounts(&[("monitor", "Custom")]);
+        docs.push(role("Custom", &["Login"], &["ClearLogs"]));
+        assert!(matches!(rights_of(&docs, "monitor"), Rights::More { .. }));
+    }
+
+    #[test]
+    fn the_role_name_is_used_only_when_its_document_is_not_readable() {
+        let docs = accounts(&[
+            ("monitor", "ReadOnly"),
+            ("ops", "Operator"),
+            ("odd", "Custom"),
+        ]);
+        assert_eq!(rights_of(&docs, "monitor"), Rights::ReadOnly);
+        assert_eq!(
+            rights_of(&docs, "ops"),
+            Rights::More {
+                role: "Operator".into(),
+                privileges: vec![]
+            }
+        );
+        assert_eq!(rights_of(&docs, "odd"), Rights::Unknown);
+    }
+
+    #[test]
+    fn an_ilo_account_counts_its_own_privileges() {
+        let mut docs = accounts(&[("monitor", "ReadOnly")]);
+        docs[2].1["Oem"] = json!({ "Hpe": { "Privileges": {
+            "LoginPriv": true,
+            "RemoteConsolePriv": false,
+            "VirtualPowerAndResetPriv": true,
+        } } });
+        docs.push(role("ReadOnly", &["Login", "ConfigureSelf"], &[]));
+        assert_eq!(
+            rights_of(&docs, "monitor"),
+            Rights::More {
+                role: "ReadOnly".into(),
+                privileges: vec!["VirtualPowerAndResetPriv".into()],
+            }
+        );
+    }
+
+    #[test]
+    fn an_account_the_controller_does_not_show_is_unknown() {
+        assert_eq!(rights_of(&[], "monitor"), Rights::Unknown);
+        let docs = accounts(&[("root", "Administrator")]);
+        assert_eq!(rights_of(&docs, "monitor"), Rights::Unknown);
+        assert!(rights_warning("monitor", &Rights::Unknown)
+            .unwrap()
+            .starts_with("Could not tell"));
+    }
+
+    #[test]
+    fn a_role_id_that_is_not_a_word_is_never_put_in_a_path() {
+        let docs = accounts(&[("monitor", "../../Managers")]);
+        assert_eq!(rights_of(&docs, "monitor"), Rights::Unknown);
     }
 }

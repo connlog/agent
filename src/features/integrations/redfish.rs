@@ -168,6 +168,12 @@ impl HttpApi {
     }
 }
 
+/// What the account it reads with may do there (`bmc::account_rights`).
+pub fn rights(api: &HttpApi, user: &str) -> bmc::Rights {
+    let mut fetch = |path: &str| api.get(path);
+    bmc::account_rights(&mut fetch, user)
+}
+
 /// Read a controller now. `names`: whether the workspace takes device names,
 /// which a drive's serial number is treated as.
 pub fn read(api: &HttpApi, names: bool) -> Result<Report, Failure> {
