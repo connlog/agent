@@ -162,7 +162,7 @@ sudo connlog-agent refresh-service --restart
 # it. Works the same on OPNsense, pfSense and FreeBSD; in Docker it prints the -e flags instead.
 sudo connlog-agent config set hostname=on discovery=passive checks=on
 # A password is never typed on the command line: name it without a value to be asked for it
-sudo connlog-agent config set bmc-endpoint=https://10.0.0.120 bmc-username=monitor bmc-password
+sudo connlog-agent config set bmc-endpoint=https://10.0.0.120 bmc-username=monitor bmc-insecure-tls=on bmc-password
 # Clear a setting with an empty value
 sudo connlog-agent config set network-site=
 

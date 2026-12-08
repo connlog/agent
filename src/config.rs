@@ -657,7 +657,7 @@ pub enum LocalConfigCommand {
 
     /// Change one or more settings at once: name=value
     #[command(
-        long_about = "Change one or more settings in agent.conf, then restart the agent once and wait for its first heartbeat. Every value is checked before anything is written; if the agent does not come back on the new settings, the previous file is put back.\n\n`connlog-agent config show` lists the names. Switches take on or off. A password is never typed on the command line: name it without a value to be asked for it, or pipe it in.\n\nExamples:\n  sudo connlog-agent config set hostname=on discovery=passive checks=on\n  sudo connlog-agent config set network-site=hq network-map-ports=443,8443\n  sudo connlog-agent config set bmc-endpoint=https://10.0.0.120 bmc-username=monitor bmc-password"
+        long_about = "Change one or more settings in agent.conf, then restart the agent once and wait for its first heartbeat. Every value is checked before anything is written; if the agent does not come back on the new settings, the previous file is put back.\n\n`connlog-agent config show` lists the names. Switches take on or off. A password is never typed on the command line: name it without a value to be asked for it, or pipe it in.\n\nExamples:\n  sudo connlog-agent config set hostname=on discovery=passive checks=on\n  sudo connlog-agent config set network-site=hq network-map-ports=443,8443\n  sudo connlog-agent config set bmc-endpoint=https://10.0.0.120 bmc-username=monitor bmc-insecure-tls=on bmc-password"
     )]
     Set {
         #[arg(value_name = "NAME=VALUE", required = true)]

@@ -6,6 +6,32 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.37.0] — 2026-12-08
+
+### Fixed
+
+- **Each Proxmox guest's newest backup is read with the token the agent
+  makes.** A storage's content listing shows a backup only to a token that
+  may allocate on the storage and back up the guest, so `PVEAuditor` got an
+  empty list: every guest read "no backup found", and a failed backup run
+  stayed open for its whole week. The collector now reads the logs of each
+  node's last 32 `vzdump` runs (GETs, with the same token) and takes each
+  guest a run finished, at the run's end, with the storage the run names.
+  The listing stays as a second source for a token that can see the volumes.
+  A backup read from a run whose log names no storage is sent with none.
+
+## [1.36.1] — 2026-12-07
+
+### Fixed
+
+- **A failed BMC poll says why.** The log stopped at "BMC request failed", the
+  same words for a refused certificate and a controller out of reach. It now
+  gives the cause, and for a certificate the setting that accepts it
+  (`bmc-insecure-tls=on`).
+- **`config set` no longer says a restarted agent did not reach ConnLog when
+  it did.** A restart moments after a heartbeat makes the next one early,
+  which ConnLog answers with a 429: that is now reported as back.
+
 ## [1.36.0] — 2026-12-07
 
 ### Added

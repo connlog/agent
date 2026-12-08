@@ -769,12 +769,12 @@ mod tests {
                     LatestBackup {
                         vmid: 100,
                         at: 1_764_633_600,
-                        storage: "pbs".into(),
+                        storage: Some("pbs".into()),
                     },
                     LatestBackup {
                         vmid: 101,
                         at: 1_764_633_900,
-                        storage: "pbs".into(),
+                        storage: Some("pbs".into()),
                     },
                 ]),
                 failures: Some(vec![

@@ -1109,6 +1109,20 @@ pub fn spawn_if_configured(
     Some(handle)
 }
 
+/// A failed poll as the log says it, down to its cause: a refused certificate
+/// and a controller out of reach are the same "request failed" at the top. A
+/// certificate names the setting that accepts it, since most BMCs sign their
+/// own.
+fn poll_failure(e: &anyhow::Error, insecure_tls: bool) -> String {
+    let cause = format!("{e:#}");
+    let fix = if !insecure_tls && cause.contains("certificate") {
+        ". To accept the BMC's own certificate: sudo connlog-agent config set bmc-insecure-tls=on"
+    } else {
+        ""
+    };
+    format!("BMC poll failed (will retry next poll): {cause}{fix}")
+}
+
 fn run_poller(
     stop: &AtomicBool,
     config: BmcConfig,
@@ -1160,11 +1174,11 @@ fn run_poller(
                     components,
                 };
                 if let Err(e) = reporter.send(&report) {
-                    warn!("Hardware report failed (will retry next poll): {e}");
+                    warn!("Hardware report failed (will retry next poll): {e:#}");
                 }
             }
             Err(e) => {
-                warn!("BMC poll failed (will retry next poll): {e}");
+                warn!("{}", poll_failure(&e, redfish.config.insecure_tls));
             }
         }
 
@@ -1219,6 +1233,20 @@ mod tests {
         );
         assert_eq!(config.poll_interval_secs, DEFAULT_POLL_INTERVAL_SECS);
         assert!(!config.insecure_tls);
+    }
+
+    #[test]
+    fn a_failed_poll_says_its_cause_and_the_setting_for_a_certificate() {
+        let refused = anyhow!("invalid peer certificate: UnknownIssuer")
+            .context("BMC request failed: /redfish/v1/Systems");
+        let said = poll_failure(&refused, false);
+        assert!(said.contains("/redfish/v1/Systems: invalid peer certificate"));
+        assert!(said.ends_with("config set bmc-insecure-tls=on"), "{said}");
+        assert!(!poll_failure(&refused, true).contains("config set"));
+
+        let away = anyhow!("Connection refused").context("BMC request failed: /redfish/v1/Systems");
+        let said = poll_failure(&away, false);
+        assert!(said.ends_with("Connection refused"), "{said}");
     }
 
     #[test]

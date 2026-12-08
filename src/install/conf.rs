@@ -198,9 +198,11 @@ impl Host {
         let log = heartbeat_telemetry::load_events(&self.state_dir(), window, 200, now);
         let recent = log.events.iter().filter(|e| e.ts_unix_ms >= since_ms);
         let mut failed = None;
+        let mut early = false;
         for event in recent {
             match event.outcome.as_str() {
                 "accepted" => return Some(Heard::Accepted),
+                "failed" if event.http_status == Some(429) => early = true,
                 "failed" if failed.is_none() => {
                     failed = Some(
                         event
@@ -212,6 +214,9 @@ impl Host {
                 }
                 _ => {}
             }
+        }
+        if early {
+            return Some(Heard::Early);
         }
         failed.map(Heard::Failed)
     }
@@ -269,6 +274,9 @@ impl Host {
         };
         match verdict {
             Verdict::Back => println!("  ✓ Back: ConnLog accepted its heartbeat."),
+            Verdict::BackEarly => println!(
+                "  ✓ Back: ConnLog answered. The restart came right after a heartbeat, so it counts the next one."
+            ),
             Verdict::Unreachable(why) => println!(
                 "  ! It runs, but its heartbeat did not reach ConnLog ({why}). The settings stay; \
                  `connlog-agent diagnostics heartbeats` shows more."
@@ -478,6 +486,9 @@ pub(super) fn replace_file(path: &Path, contents: &str, mode: u32, owner: Owner)
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Heard {
     Accepted,
+    /// ConnLog answered 429: the restarted agent's first heartbeat came sooner
+    /// after the last one than the plan's interval. It was reached.
+    Early,
     /// It runs; its heartbeat failed, for a reason that is not the file's.
     Failed(String),
 }
@@ -493,6 +504,7 @@ struct Look {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Verdict {
     Back,
+    BackEarly,
     Unreachable(String),
     /// Running at the deadline with no heartbeat yet, where a crash would show.
     Running,
@@ -507,6 +519,7 @@ enum Verdict {
 fn judge(look: &Look, restarts_before: Option<u32>, waited: Duration) -> Option<Verdict> {
     match &look.heard {
         Some(Heard::Accepted) => return Some(Verdict::Back),
+        Some(Heard::Early) => return Some(Verdict::BackEarly),
         Some(Heard::Failed(why)) => return Some(Verdict::Unreachable(why.clone())),
         None => {}
     }
@@ -605,6 +618,14 @@ mod tests {
                 soon
             ),
             Some(Verdict::Back)
+        );
+        assert_eq!(
+            judge(
+                &look(Some(Heard::Early), true, false, Some(0)),
+                Some(0),
+                soon
+            ),
+            Some(Verdict::BackEarly)
         );
         assert_eq!(
             judge(

@@ -1802,6 +1802,89 @@
           }
         ]
       }
+    },
+    {
+      "description": "A single node read by an agent from 1.37.0, which reads the newest backups from the backup runs' logs: one run named no storage, so its backup has none.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "pve",
+            "kind": "proxmox",
+            "error": null,
+            "proxmox": {
+              "cluster": null,
+              "nodes": [
+                {
+                  "name": "pve",
+                  "online": true,
+                  "address": null
+                }
+              ],
+              "bridges": [],
+              "guests": [],
+              "storages": [],
+              "zfs": null,
+              "backups": {
+                "uncovered": [],
+                "latest": [
+                  {
+                    "vmid": 105,
+                    "at": 1764633600,
+                    "storage": null
+                  },
+                  {
+                    "vmid": 106,
+                    "at": 1764633600,
+                    "storage": "local"
+                  }
+                ],
+                "failures": []
+              }
+            }
+          }
+        ]
+      },
+      "read": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "pve",
+            "kind": "proxmox",
+            "error": null,
+            "proxmox": {
+              "cluster": null,
+              "nodes": [
+                {
+                  "name": "pve",
+                  "online": true,
+                  "address": null
+                }
+              ],
+              "bridges": [],
+              "guests": [],
+              "storages": [],
+              "zfs": null,
+              "backups": {
+                "uncovered": [],
+                "latest": [
+                  {
+                    "vmid": 105,
+                    "at": 1764633600,
+                    "storage": null
+                  },
+                  {
+                    "vmid": 106,
+                    "at": 1764633600,
+                    "storage": "local"
+                  }
+                ],
+                "failures": []
+              }
+            }
+          }
+        ]
+      }
     }
   ],
   "invalid": [

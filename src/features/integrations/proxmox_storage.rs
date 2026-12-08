@@ -5,11 +5,19 @@
 //!
 //! All of it is read with the same `PVEAuditor` token as the guests:
 //! `cluster/resources` needs nothing more than the guests do,
-//! `cluster/backup-info/not-backed-up`, a node's `disks/zfs` and every
-//! node's tasks need `Sys.Audit`, a storage's `content` `Datastore.Audit`,
-//! and the role has both. A token made with less reads the guests all the
-//! same: what it cannot read is sent as null, which the console says as "not
-//! readable", never as "none".
+//! `cluster/backup-info/not-backed-up`, a node's `disks/zfs`, every node's
+//! tasks and their logs need `Sys.Audit`, a storage's `content`
+//! `Datastore.Audit`, and the role has both. A token made with less reads
+//! the guests all the same: what it cannot read is sent as null, which the
+//! console says as "not readable", never as "none".
+//!
+//! Each guest's newest backup comes first from the logs of the node's recent
+//! `vzdump` runs (L.29). A storage's content listing answers that token with
+//! no backups at all: Proxmox shows a backup volume only to a token with
+//! `Datastore.Allocate`, or `Datastore.AllocateSpace` and `VM.Backup`
+//! (`PVE::Storage::check_volume_access`, which the listing applies to each
+//! volume and skips one that fails), and an auditor has neither. The listing
+//! stays as a second source for a token that can see the volumes.
 //!
 //! Built from Proxmox's published API (`/api2/json`); the responses in the
 //! tests are written from that documentation, not taken from a cluster.
@@ -36,9 +44,21 @@ pub const FAILURE_WINDOW_SECS: u64 = 7 * 86_400;
 /// says enough with this many.
 const FAILURES_PER_NODE: usize = 64;
 /// Listing a backup storage can be slow (a Proxmox Backup Server datastore
-/// is asked through the node), so the listings stop after this. What was
-/// not listed by then is not known, and the newest backups are not sent.
+/// is asked through the node), so the runs' logs and the listings together
+/// stop after this. What was not read by then is not known, and the newest
+/// backups are not sent.
 const LISTING_BUDGET: Duration = Duration::from_secs(60);
+/// The newest `vzdump` runs whose logs are read on each node. A daily job
+/// on a node is a month of them; a guest backed up only before that reads
+/// as having none, unless a storage listing shows it.
+const RUNS_PER_NODE: usize = 32;
+/// The line vzdump writes to its task log for each guest it backed up, a
+/// container included (`PVE/VZDump.pm`): `INFO: Finished Backup of VM 100
+/// (00:01:23)`. It carries no time; the run's end is an upper bound.
+const FINISHED: &str = "Finished Backup of VM ";
+/// The line that opens a run's log, with the run's options:
+/// `INFO: starting new backup job: vzdump 100 --storage pbs --mode snapshot`.
+const STARTING: &str = "starting new backup job: vzdump ";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Storage {
@@ -66,7 +86,16 @@ pub struct ZfsPool {
 pub struct LatestBackup {
     pub vmid: u32,
     pub at: u64,
-    pub storage: String,
+    /// None when a run's log does not name its storage (a `vzdump` run by
+    /// hand without `--storage`).
+    pub storage: Option<String>,
+}
+
+/// A finished `vzdump` run, as a node's task list gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    pub upid: String,
+    pub end: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -193,6 +222,68 @@ pub fn parse_failures(node: &str, data: &Value) -> Vec<BackupFailure> {
         .collect()
 }
 
+/// A node's finished `vzdump` runs, newest first as Proxmox lists them,
+/// failed ones included: a job that failed for one guest still backed up the
+/// rest. A UPID is put into the next request's path, so one with anything
+/// but the characters Proxmox writes into them is left out.
+pub fn parse_runs(data: &Value) -> Vec<Run> {
+    let entries = data.as_array().map(Vec::as_slice).unwrap_or_default();
+    entries
+        .iter()
+        .filter(|e| e["type"] == "vzdump")
+        .filter_map(|e| {
+            let upid = e["upid"].as_str()?;
+            let ok = upid.starts_with("UPID:")
+                && upid.len() <= 256
+                && upid.chars().all(|c| {
+                    c.is_ascii_alphanumeric() || matches!(c, ':' | '@' | '.' | '_' | '-' | '!')
+                });
+            let end = e["endtime"].as_u64()?;
+            ok.then(|| Run {
+                upid: upid.to_string(),
+                end,
+            })
+        })
+        .take(RUNS_PER_NODE)
+        .collect()
+}
+
+/// A run's log (`[{n, t}]`): the guests it finished, each with the run's end
+/// and the storage its options name, merged into `newest`.
+pub fn merge_run_log(run: &Run, data: &Value, newest: &mut BTreeMap<u32, LatestBackup>) {
+    let lines: Vec<&str> = data
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|line| line["t"].as_str())
+        .collect();
+    let storage = lines.iter().find_map(|line| {
+        let options = &line[line.find(STARTING)? + STARTING.len()..];
+        let mut words = options.split_whitespace();
+        words.find(|w| *w == "--storage")?;
+        name_of(&Value::from(words.next()?))
+    });
+    for line in lines {
+        let Some(at) = line.find(FINISHED) else {
+            continue;
+        };
+        let rest = &line[at + FINISHED.len()..];
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        let Some(id) = vmid(&Value::from(digits)) else {
+            continue;
+        };
+        remember(newest, id, run.end, storage.clone());
+    }
+}
+
+/// Keeps `at` as the guest's newest backup unless a newer one is known.
+fn remember(newest: &mut BTreeMap<u32, LatestBackup>, vmid: u32, at: u64, storage: Option<String>) {
+    if newest.get(&vmid).is_none_or(|known| known.at < at) {
+        newest.insert(vmid, LatestBackup { vmid, at, storage });
+    }
+}
+
 /// A storage's `content?content=backup`: each guest's newest backup on it,
 /// merged into `newest`.
 pub fn merge_backup_content(storage: &str, data: &Value, newest: &mut BTreeMap<u32, LatestBackup>) {
@@ -201,16 +292,7 @@ pub fn merge_backup_content(storage: &str, data: &Value, newest: &mut BTreeMap<u
         let (Some(id), Some(at)) = (vmid(&e["vmid"]), e["ctime"].as_u64()) else {
             continue;
         };
-        if newest.get(&id).is_none_or(|known| known.at < at) {
-            newest.insert(
-                id,
-                LatestBackup {
-                    vmid: id,
-                    at,
-                    storage: storage.to_string(),
-                },
-            );
-        }
+        remember(newest, id, at, Some(storage.to_string()));
     }
 }
 
@@ -257,15 +339,37 @@ pub fn read_backups(api: &dyn Api, online: &[&str], storages: &[Storage], now: u
     }
 }
 
-/// Each guest's newest backup, from every active storage that holds
-/// backups, a shared one asked once, through a node that is online. `None`
-/// when there are backup storages and none of them could be listed in time.
+/// Each guest's newest backup: from the logs of each online node's recent
+/// `vzdump` runs, then from every active storage that holds backups, a
+/// shared one asked once, through a node that is online. `None` when the
+/// time ran out, or when no node's runs could be read and there are backup
+/// storages none of which could be listed.
 fn read_latest(api: &dyn Api, online: &[&str], storages: &[Storage]) -> Option<Vec<LatestBackup>> {
     let started = Instant::now();
+    let mut newest = BTreeMap::new();
+
+    let mut runs_read = false;
+    for node in online {
+        let Ok(data) = api.get(&format!(
+            "/nodes/{node}/tasks?typefilter=vzdump&limit={RUNS_PER_NODE}"
+        )) else {
+            continue;
+        };
+        runs_read = true;
+        for run in parse_runs(&data) {
+            if started.elapsed() > LISTING_BUDGET {
+                return None;
+            }
+            // `limit=0` is Proxmox's "to the end" (`PVE::Tools::dump_logfile`).
+            if let Ok(log) = api.get(&format!("/nodes/{node}/tasks/{}/log?limit=0", run.upid)) {
+                merge_run_log(&run, &log, &mut newest);
+            }
+        }
+    }
+
     let mut asked = BTreeSet::new();
     let mut listed = 0;
     let mut wanted = 0;
-    let mut newest = BTreeMap::new();
     let holds_backups = storages
         .iter()
         .filter(|s| s.active && s.content.iter().any(|c| c == "backup"))
@@ -293,7 +397,7 @@ fn read_latest(api: &dyn Api, online: &[&str], storages: &[Storage]) -> Option<V
             merge_backup_content(&storage.name, &data, &mut newest);
         }
     }
-    (wanted == 0 || listed > 0).then(|| newest.into_values().collect())
+    (runs_read || wanted == 0 || listed > 0).then(|| newest.into_values().collect())
 }
 
 #[cfg(test)]
@@ -424,12 +528,12 @@ mod tests {
                 LatestBackup {
                     vmid: 100,
                     at: 1_764_633_600,
-                    storage: "pbs".into()
+                    storage: Some("pbs".into())
                 },
                 LatestBackup {
                     vmid: 101,
                     at: 1_764_100_000,
-                    storage: "local".into()
+                    storage: Some("local".into())
                 },
             ]
         );
@@ -531,6 +635,135 @@ mod tests {
         assert_eq!(read_zfs(&api, &["pve-1"]), None);
     }
 
+    /// A job's run that backed up 100 and 101 and failed on 102, as vzdump
+    /// writes its task log (`PVE/VZDump.pm`, `debugmsg` in
+    /// `PVE/VZDump/Plugin.pm`).
+    fn job_log() -> Value {
+        json!([
+            {"n": 1, "t": "INFO: starting new backup job: vzdump --all 1 --storage pbs --mode snapshot --node pve-1"},
+            {"n": 2, "t": "INFO: Starting Backup of VM 100 (qemu)"},
+            {"n": 3, "t": "INFO: Finished Backup of VM 100 (00:01:23)"},
+            {"n": 4, "t": "INFO: Starting Backup of VM 101 (lxc)"},
+            {"n": 5, "t": "INFO: Finished Backup of VM 101 (00:00:12)"},
+            {"n": 6, "t": "INFO: Starting Backup of VM 102 (qemu)"},
+            {"n": 7, "t": "ERROR: Backup of VM 102 failed - no space left on device"},
+            {"n": 8, "t": "INFO: Failed at 2025-12-02 01:02:03"},
+            {"n": 9, "t": "TASK ERROR: job errors"}
+        ])
+    }
+
+    const JOB: &str = "UPID:pve-1:0000A1B2:00C3D4E5:674D0000:vzdump::root@pam:";
+
+    #[test]
+    fn reads_finished_runs_and_leaves_out_a_upid_that_could_change_the_path() {
+        let data = json!([
+            {"upid": JOB, "type": "vzdump", "starttime": 1_764_633_000_u64, "endtime": 1_764_633_600_u64, "status": "job errors"},
+            {"upid": "UPID:pve-1:1:2:3:vzdump:100:connlog@pve!pve-1:", "type": "vzdump", "endtime": 1_764_600_000_u64, "status": "OK"},
+            {"upid": "UPID:pve-1:../../storage?x", "type": "vzdump", "endtime": 1_764_500_000_u64, "status": "OK"},
+            {"upid": "UPID:pve-1:4:5:6:qmstart:100:root@pam:", "type": "qmstart", "endtime": 1_764_400_000_u64, "status": "OK"},
+            {"upid": "UPID:pve-1:7:8:9:vzdump::root@pam:", "type": "vzdump", "status": "running"}
+        ]);
+        let runs = parse_runs(&data);
+        assert_eq!(
+            runs.iter().map(|r| r.end).collect::<Vec<_>>(),
+            vec![1_764_633_600, 1_764_600_000]
+        );
+    }
+
+    #[test]
+    fn takes_each_guest_a_run_finished_and_the_storage_it_names() {
+        let run = Run {
+            upid: JOB.into(),
+            end: 1_764_633_600,
+        };
+        let mut newest = BTreeMap::new();
+        merge_run_log(&run, &job_log(), &mut newest);
+        let latest: Vec<_> = newest.into_values().collect();
+        let pbs = Some("pbs".to_string());
+        assert_eq!(
+            latest,
+            vec![
+                LatestBackup {
+                    vmid: 100,
+                    at: 1_764_633_600,
+                    storage: pbs.clone()
+                },
+                LatestBackup {
+                    vmid: 101,
+                    at: 1_764_633_600,
+                    storage: pbs
+                },
+            ],
+            "102 failed: it is not a backup"
+        );
+    }
+
+    #[test]
+    fn a_run_without_storage_names_none() {
+        let run = Run {
+            upid: JOB.into(),
+            end: 10,
+        };
+        let log = json!([
+            {"n": 1, "t": "INFO: starting new backup job: vzdump 105 --mode stop"},
+            {"n": 2, "t": "INFO: Finished Backup of VM 105 (00:00:01)"}
+        ]);
+        let mut newest = BTreeMap::new();
+        merge_run_log(&run, &log, &mut newest);
+        assert_eq!(newest[&105].storage, None);
+    }
+
+    #[test]
+    fn reads_the_newest_backups_from_the_runs_when_the_listing_shows_none() {
+        // What an auditor's token gets: the runs and their logs, and a
+        // listing with every backup volume skipped.
+        let storages = parse_storages(&resources());
+        let runs = json!([
+            {"upid": JOB, "type": "vzdump", "endtime": 1_764_633_600_u64, "status": "job errors"}
+        ]);
+        let log_path = format!("/nodes/pve-1/tasks/{JOB}/log?limit=0");
+        let api = fake(vec![
+            ("/nodes/pve-1/tasks?typefilter=vzdump&limit=32", Ok(runs)),
+            (log_path.as_str(), Ok(job_log())),
+            (
+                "/nodes/pve-1/storage/pbs/content?content=backup",
+                Ok(json!([])),
+            ),
+        ]);
+        let backups = read_backups(&api, &["pve-1"], &storages, NOW);
+        let latest = backups.latest.expect("read from the runs");
+        assert_eq!(
+            latest.iter().map(|b| (b.vmid, b.at)).collect::<Vec<_>>(),
+            vec![(100, 1_764_633_600), (101, 1_764_633_600)]
+        );
+    }
+
+    #[test]
+    fn a_listing_with_a_newer_backup_wins_over_the_runs() {
+        let mut newest = BTreeMap::new();
+        merge_run_log(
+            &Run {
+                upid: JOB.into(),
+                end: 100,
+            },
+            &job_log(),
+            &mut newest,
+        );
+        merge_backup_content(
+            "local",
+            &json!([{"vmid": 100, "ctime": 200}, {"vmid": 101, "ctime": 50}]),
+            &mut newest,
+        );
+        assert_eq!(
+            (newest[&100].at, newest[&100].storage.as_deref()),
+            (200, Some("local"))
+        );
+        assert_eq!(
+            (newest[&101].at, newest[&101].storage.as_deref()),
+            (100, Some("pbs"))
+        );
+    }
+
     #[test]
     fn writes_what_the_protocol_reads() {
         let backups = Backups {
@@ -541,6 +774,16 @@ mod tests {
         let json = serde_json::to_value(&backups).unwrap();
         assert_eq!(json["uncovered"], json!([102]));
         assert!(json["latest"].is_null());
+        let unnamed = LatestBackup {
+            vmid: 105,
+            at: 1_764_633_600,
+            storage: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&unnamed).unwrap(),
+            json!({"vmid": 105, "at": 1_764_633_600_u64, "storage": null}),
+            "the shape the 1.37.0 fixture holds"
+        );
         let pool = ZfsPool {
             node: "pve-1".into(),
             name: "rpool".into(),
