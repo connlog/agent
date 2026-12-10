@@ -19,8 +19,10 @@ services:
       # console chooses at or below it.
       CONNLOG_DISCOVERY: ${CONNLOG_DISCOVERY:-off}
     volumes:
-      # The host's root, read-only: its disks and its machine id.
-      - /:/host:ro,rslave
+      # The host's root, read-only: its disks and its machine id. No
+      # rslave: Docker refuses it where / is a private mount (Synology DSM),
+      # so a mount the host makes later shows after a restart.
+      - /:/host:ro
       - connlog-state:/var/lib/connlog
       - connlog-integrations:/etc/connlog/integrations.d
     read_only: true

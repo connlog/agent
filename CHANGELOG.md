@@ -6,6 +6,24 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.38.2] — 2026-12-10
+
+### Fixed
+
+- **The agent reports from a host without a machine id.** Synology DSM has
+  neither `/etc/machine-id` nor `/var/lib/dbus/machine-id`, so the agent
+  sent no `X-Machine-Id` and the platform refused every heartbeat (400). It
+  now makes an id of its own once, 128 random bits, and keeps it in the
+  state directory (`machine-id`): in a container, its volume.
+- **The Docker image starts on Synology DSM.** The reference `compose.yaml`
+  mounted the host's root with `rslave`, which Docker refuses where `/` is a
+  private mount, as on DSM ("path / is mounted on / but it is not a shared
+  or slave mount"). It is now a plain read-only bind: every mount the host
+  has at start is read, and one made later after a restart.
+- **`integration add --kind synology` says to pass `--auth sha`.** DSM's
+  SNMPv3 SHA is SHA-1, and the agent's default is SHA-256, so the documented
+  command failed authentication.
+
 ## [1.38.1] — 2026-12-10
 
 The release of 1.38.0's changes: 1.38.0 was tagged but never published.
