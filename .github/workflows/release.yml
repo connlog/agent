@@ -95,6 +95,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The runner image (ubuntu-26.04 from 20261207) ships no apt index,
+      # and freebsd-vm v1.5.9's "refresh and retry" reinstalls without
+      # updating, so its qemu install fails (Release v1.38.3, 2026-12-10).
+      - name: Refresh the apt index for the VM's qemu
+        run: sudo apt-get update -q
+
       - name: clippy and test in FreeBSD 14
         uses: vmactions/freebsd-vm@c46abacb49f09938ca4e1702d15d836285d694cc # v1.5.9
         with:
@@ -224,6 +230,12 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The runner image (ubuntu-26.04 from 20261207) ships no apt index,
+      # and freebsd-vm v1.5.9's "refresh and retry" reinstalls without
+      # updating, so its qemu install fails (Release v1.38.3, 2026-12-10).
+      - name: Refresh the apt index for the VM's qemu
+        run: sudo apt-get update -q
 
       - name: Build and package in FreeBSD 14
         uses: vmactions/freebsd-vm@c46abacb49f09938ca4e1702d15d836285d694cc # v1.5.9

@@ -6,7 +6,18 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.38.3] — 2026-12-10
+## [1.38.4] — 2026-12-10
+
+The release of 1.38.3's changes: 1.38.3 was tagged but never published.
+
+### Fixed
+
+- **The release's FreeBSD jobs install their VM again.** GitHub's
+  ubuntu-26.04 runner image of 2026-12-07 ships no apt index, so the FreeBSD
+  VM's qemu install found no packages and the release stopped; the jobs now
+  refresh the index first.
+
+## [1.38.3] — 2026-12-10 (not published)
 
 ### Fixed
 
