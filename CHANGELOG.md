@@ -6,6 +6,15 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.38.3] — 2026-12-10
+
+### Fixed
+
+- **A Synology NAS says it runs DSM.** DSM has no os-release, so the console
+  named it plain Linux; the agent now reads `/etc.defaults/VERSION` and sends
+  `dsm` with its product version (`7.2.2`), and the console draws Synology's
+  mark and says "Synology DSM".
+
 ## [1.38.2] — 2026-12-10
 
 ### Fixed

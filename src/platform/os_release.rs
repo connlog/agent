@@ -4,8 +4,9 @@
 //! release's latest.
 //!
 //! Read from the host's own files, under `CONNLOG_HOST_ROOT` in a container
-//! (T13.1): the firewall distributions and Proxmox VE by theirs, since their
-//! os-release says only FreeBSD or Debian; everything else by os-release.
+//! (T13.1): the firewall distributions, Proxmox VE and Synology DSM by
+//! theirs, since their os-release says only FreeBSD or Debian, or DSM has
+//! none; everything else by os-release.
 //!
 //! The distribution and its family go on every heartbeat (`X-Os-Id`,
 //! `X-Os-Like`): a name shared by millions of hosts, which is what the map's
@@ -82,6 +83,7 @@ impl OsRelease {
         opnsense(root)
             .or_else(|| pfsense(root))
             .or_else(|| proxmox(root))
+            .or_else(|| synology(root))
             .or_else(|| os_release(root))
     }
 }
@@ -129,6 +131,22 @@ fn proxmox(root: &Path) -> Option<OsRelease> {
     Some(OsRelease {
         id: "proxmox-ve".into(),
         like: Some("debian".into()),
+        version,
+    })
+}
+
+/// Synology DSM says itself in `/etc.defaults/VERSION` (`productversion`,
+/// `7.2.2`); it has no os-release the console could name it by, so it showed
+/// as plain Linux (seen on a real NAS, 2026-12-10).
+fn synology(root: &Path) -> Option<OsRelease> {
+    let text = read(root, "etc.defaults/VERSION")?;
+    let fields = fields(&text);
+    let version = fields
+        .get("productversion")
+        .and_then(|version| sanitize_version(version));
+    Some(OsRelease {
+        id: "dsm".into(),
+        like: None,
         version,
     })
 }
@@ -323,6 +341,23 @@ mod tests {
         assert_eq!(
             (pfsense.id.as_str(), pfsense.version.as_deref()),
             ("pfsense", Some("2.7.2-RELEASE"))
+        );
+    }
+
+    #[test]
+    fn tells_synology_dsm_by_its_version_file() {
+        let dsm = os(&[(
+            "etc.defaults/VERSION",
+            "majorversion=\"7\"\nminorversion=\"2\"\nproductversion=\"7.2.2\"\nbuildnumber=\"72806\"\n",
+        )])
+        .unwrap();
+        assert_eq!(
+            dsm,
+            OsRelease {
+                id: "dsm".into(),
+                like: None,
+                version: Some("7.2.2".into()),
+            }
         );
     }
 
