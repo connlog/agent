@@ -1885,6 +1885,261 @@
           }
         ]
       }
+    },
+    {
+      "description": "A Synology DS920+ read over SNMP (W.16): the second drive failing, its volume degraded, the UPS on battery, a DSM update waiting; the serial number left out, as without device names.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "nas",
+            "kind": "synology",
+            "error": null,
+            "synology": {
+              "name": "nas-1",
+              "address": "10.0.20.5",
+              "model": "DS920+",
+              "dsmVersion": "DSM 7.2-64570 Update 3",
+              "updateAvailable": true,
+              "addresses": ["10.0.20.5"],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system",
+                  "name": "DS920+",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {
+                    "firmware_version": "DSM 7.2-64570 Update 3",
+                    "manufacturer": "Synology",
+                    "model": "DS920+",
+                    "source": "synology"
+                  }
+                },
+                {
+                  "type": "psu",
+                  "key": "power",
+                  "name": "Power",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "fan",
+                  "key": "system-fan",
+                  "name": "System fan",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "fan",
+                  "key": "cpu-fan",
+                  "name": "CPU fan",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "temperature",
+                  "key": "system",
+                  "name": "System",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading_celsius": 41
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "disk.0",
+                  "name": "Drive 1",
+                  "health": "OK",
+                  "state": "data",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "bad_sectors": 0,
+                    "media_type": "SATA",
+                    "model": "WD40EFPX-68C6CN0",
+                    "temperature_celsius": 36
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "disk.1",
+                  "name": "Drive 2",
+                  "health": "CRITICAL",
+                  "state": "data",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "bad_sectors": 112,
+                    "media_type": "SATA",
+                    "model": "WD40EFPX-68C6CN0",
+                    "temperature_celsius": 38
+                  }
+                },
+                {
+                  "type": "volume",
+                  "key": "raid.0",
+                  "name": "Storage Pool 1",
+                  "health": "CRITICAL",
+                  "state": "Degraded",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "capacity_bytes": 3840000000000,
+                    "free_bytes": 1200000000000,
+                    "hot_spares": 0
+                  }
+                },
+                {
+                  "type": "ups",
+                  "key": "ups",
+                  "name": "Back-UPS ES 700G",
+                  "health": "WARNING",
+                  "state": "OB DISCHRG",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "battery_charge_percent": 87.5,
+                    "load_percent": 18.0,
+                    "model": "Back-UPS ES 700G"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "read": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "nas",
+            "kind": "synology",
+            "error": null,
+            "synology": {
+              "name": "nas-1",
+              "address": "10.0.20.5",
+              "model": "DS920+",
+              "dsmVersion": "DSM 7.2-64570 Update 3",
+              "updateAvailable": true,
+              "addresses": ["10.0.20.5"],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system",
+                  "name": "DS920+",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {
+                    "firmware_version": "DSM 7.2-64570 Update 3",
+                    "manufacturer": "Synology",
+                    "model": "DS920+",
+                    "source": "synology"
+                  }
+                },
+                {
+                  "type": "psu",
+                  "key": "power",
+                  "name": "Power",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "fan",
+                  "key": "system-fan",
+                  "name": "System fan",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "fan",
+                  "key": "cpu-fan",
+                  "name": "CPU fan",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "temperature",
+                  "key": "system",
+                  "name": "System",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading_celsius": 41
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "disk.0",
+                  "name": "Drive 1",
+                  "health": "OK",
+                  "state": "data",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "bad_sectors": 0,
+                    "media_type": "SATA",
+                    "model": "WD40EFPX-68C6CN0",
+                    "temperature_celsius": 36
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "disk.1",
+                  "name": "Drive 2",
+                  "health": "CRITICAL",
+                  "state": "data",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "bad_sectors": 112,
+                    "media_type": "SATA",
+                    "model": "WD40EFPX-68C6CN0",
+                    "temperature_celsius": 38
+                  }
+                },
+                {
+                  "type": "volume",
+                  "key": "raid.0",
+                  "name": "Storage Pool 1",
+                  "health": "CRITICAL",
+                  "state": "Degraded",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "capacity_bytes": 3840000000000,
+                    "free_bytes": 1200000000000,
+                    "hot_spares": 0
+                  }
+                },
+                {
+                  "type": "ups",
+                  "key": "ups",
+                  "name": "Back-UPS ES 700G",
+                  "health": "WARNING",
+                  "state": "OB DISCHRG",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "battery_charge_percent": 87.5,
+                    "load_percent": 18.0,
+                    "model": "Back-UPS ES 700G"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
     }
   ],
   "invalid": [
@@ -4168,6 +4423,407 @@
                   "state": "Absent",
                   "failurePredicted": false,
                   "attributes": {}
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A Synology part of a kind a NAS has none of.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "nas",
+            "kind": "synology",
+            "error": null,
+            "synology": {
+              "name": "nas-1",
+              "address": "10.0.20.5",
+              "model": "DS920+",
+              "dsmVersion": "DSM 7.2-64570 Update 3",
+              "updateAvailable": true,
+              "addresses": ["10.0.20.5"],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system",
+                  "name": "DS920+",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {
+                    "firmware_version": "DSM 7.2-64570 Update 3",
+                    "manufacturer": "Synology",
+                    "model": "DS920+",
+                    "source": "synology"
+                  }
+                },
+                {
+                  "type": "nic",
+                  "key": "power",
+                  "name": "Power",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "fan",
+                  "key": "system-fan",
+                  "name": "System fan",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "fan",
+                  "key": "cpu-fan",
+                  "name": "CPU fan",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "temperature",
+                  "key": "system",
+                  "name": "System",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading_celsius": 41
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "disk.0",
+                  "name": "Drive 1",
+                  "health": "OK",
+                  "state": "data",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "bad_sectors": 0,
+                    "media_type": "SATA",
+                    "model": "WD40EFPX-68C6CN0",
+                    "temperature_celsius": 36
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "disk.1",
+                  "name": "Drive 2",
+                  "health": "CRITICAL",
+                  "state": "data",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "bad_sectors": 112,
+                    "media_type": "SATA",
+                    "model": "WD40EFPX-68C6CN0",
+                    "temperature_celsius": 38
+                  }
+                },
+                {
+                  "type": "volume",
+                  "key": "raid.0",
+                  "name": "Storage Pool 1",
+                  "health": "CRITICAL",
+                  "state": "Degraded",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "capacity_bytes": 3840000000000,
+                    "free_bytes": 1200000000000,
+                    "hot_spares": 0
+                  }
+                },
+                {
+                  "type": "ups",
+                  "key": "ups",
+                  "name": "Back-UPS ES 700G",
+                  "health": "WARNING",
+                  "state": "OB DISCHRG",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "battery_charge_percent": 87.5,
+                    "load_percent": 18.0,
+                    "model": "Back-UPS ES 700G"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A Synology NAS's address that is not IPv4.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "nas",
+            "kind": "synology",
+            "error": null,
+            "synology": {
+              "name": "nas-1",
+              "address": "10.0.20.5",
+              "model": "DS920+",
+              "dsmVersion": "DSM 7.2-64570 Update 3",
+              "updateAvailable": true,
+              "addresses": ["fe80::1"],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system",
+                  "name": "DS920+",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {
+                    "firmware_version": "DSM 7.2-64570 Update 3",
+                    "manufacturer": "Synology",
+                    "model": "DS920+",
+                    "source": "synology"
+                  }
+                },
+                {
+                  "type": "psu",
+                  "key": "power",
+                  "name": "Power",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "fan",
+                  "key": "system-fan",
+                  "name": "System fan",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "fan",
+                  "key": "cpu-fan",
+                  "name": "CPU fan",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "temperature",
+                  "key": "system",
+                  "name": "System",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading_celsius": 41
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "disk.0",
+                  "name": "Drive 1",
+                  "health": "OK",
+                  "state": "data",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "bad_sectors": 0,
+                    "media_type": "SATA",
+                    "model": "WD40EFPX-68C6CN0",
+                    "temperature_celsius": 36
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "disk.1",
+                  "name": "Drive 2",
+                  "health": "CRITICAL",
+                  "state": "data",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "bad_sectors": 112,
+                    "media_type": "SATA",
+                    "model": "WD40EFPX-68C6CN0",
+                    "temperature_celsius": 38
+                  }
+                },
+                {
+                  "type": "volume",
+                  "key": "raid.0",
+                  "name": "Storage Pool 1",
+                  "health": "CRITICAL",
+                  "state": "Degraded",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "capacity_bytes": 3840000000000,
+                    "free_bytes": 1200000000000,
+                    "hot_spares": 0
+                  }
+                },
+                {
+                  "type": "ups",
+                  "key": "ups",
+                  "name": "Back-UPS ES 700G",
+                  "health": "WARNING",
+                  "state": "OB DISCHRG",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "battery_charge_percent": 87.5,
+                    "load_percent": 18.0,
+                    "model": "Back-UPS ES 700G"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "description": "A Synology part twice, by its type and key.",
+      "upload": {
+        "version": 1,
+        "integrations": [
+          {
+            "name": "nas",
+            "kind": "synology",
+            "error": null,
+            "synology": {
+              "name": "nas-1",
+              "address": "10.0.20.5",
+              "model": "DS920+",
+              "dsmVersion": "DSM 7.2-64570 Update 3",
+              "updateAvailable": true,
+              "addresses": ["10.0.20.5"],
+              "components": [
+                {
+                  "type": "system",
+                  "key": "system",
+                  "name": "DS920+",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {
+                    "firmware_version": "DSM 7.2-64570 Update 3",
+                    "manufacturer": "Synology",
+                    "model": "DS920+",
+                    "source": "synology"
+                  }
+                },
+                {
+                  "type": "psu",
+                  "key": "power",
+                  "name": "Power",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "fan",
+                  "key": "system-fan",
+                  "name": "System fan",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "fan",
+                  "key": "cpu-fan",
+                  "name": "CPU fan",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {}
+                },
+                {
+                  "type": "temperature",
+                  "key": "system",
+                  "name": "System",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {
+                    "reading_celsius": 41
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "disk.0",
+                  "name": "Drive 1",
+                  "health": "OK",
+                  "state": "data",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "bad_sectors": 0,
+                    "media_type": "SATA",
+                    "model": "WD40EFPX-68C6CN0",
+                    "temperature_celsius": 36
+                  }
+                },
+                {
+                  "type": "drive",
+                  "key": "disk.1",
+                  "name": "Drive 2",
+                  "health": "CRITICAL",
+                  "state": "data",
+                  "failurePredicted": true,
+                  "attributes": {
+                    "bad_sectors": 112,
+                    "media_type": "SATA",
+                    "model": "WD40EFPX-68C6CN0",
+                    "temperature_celsius": 38
+                  }
+                },
+                {
+                  "type": "volume",
+                  "key": "raid.0",
+                  "name": "Storage Pool 1",
+                  "health": "CRITICAL",
+                  "state": "Degraded",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "capacity_bytes": 3840000000000,
+                    "free_bytes": 1200000000000,
+                    "hot_spares": 0
+                  }
+                },
+                {
+                  "type": "ups",
+                  "key": "ups",
+                  "name": "Back-UPS ES 700G",
+                  "health": "WARNING",
+                  "state": "OB DISCHRG",
+                  "failurePredicted": false,
+                  "attributes": {
+                    "battery_charge_percent": 87.5,
+                    "load_percent": 18.0,
+                    "model": "Back-UPS ES 700G"
+                  }
+                },
+                {
+                  "type": "system",
+                  "key": "system",
+                  "name": "DS920+",
+                  "health": "OK",
+                  "state": null,
+                  "failurePredicted": false,
+                  "attributes": {
+                    "firmware_version": "DSM 7.2-64570 Update 3",
+                    "manufacturer": "Synology",
+                    "model": "DS920+",
+                    "source": "synology"
+                  }
                 }
               ]
             }

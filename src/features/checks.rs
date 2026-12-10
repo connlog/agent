@@ -27,7 +27,7 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs, UdpSocket};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -648,12 +648,6 @@ pub fn dns_answer(msg: &[u8], id: u16) -> Option<(&'static str, Vec<IpAddr>)> {
 
 pub struct SystemHost;
 
-fn unix_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
-
 /// One GET, pinned to `address`, no redirect followed; `insecure` accepts any
 /// certificate, to read the expiry of one that is not trusted.
 fn fetch(
@@ -730,7 +724,12 @@ impl CheckHost for SystemHost {
     fn http(&self, url: &reqwest::Url, address: IpAddr) -> HttpAnswer {
         let https = url.scheme() == "https";
         let tls = |valid: bool, not_after: Option<i64>| {
-            https.then(|| (valid, not_after.map(|t| days_left(t, unix_now()))))
+            https.then(|| {
+                (
+                    valid,
+                    not_after.map(|t| days_left(t, crate::clock::now_unix_secs() as i64)),
+                )
+            })
         };
         match fetch(url, address, false) {
             Ok((status, first_byte, not_after)) => {
@@ -752,7 +751,8 @@ impl CheckHost for SystemHost {
                         return HttpAnswer {
                             status: None,
                             first_byte: None,
-                            cert_days_left: not_after.map(|t| days_left(t, unix_now())),
+                            cert_days_left: not_after
+                                .map(|t| days_left(t, crate::clock::now_unix_secs() as i64)),
                             tls_valid: Some(false),
                             failure: Some("tls"),
                         };
@@ -770,7 +770,7 @@ impl CheckHost for SystemHost {
     }
 
     fn dns(&self, resolver: IpAddr, name: &str, record: RecordType) -> Option<DnsAnswer> {
-        let id = (unix_now() as u16) ^ 0x5a5a;
+        let id = (crate::clock::now_unix_secs() as u16) ^ 0x5a5a;
         let query = dns_query(id, name, record)?;
         let bind: SocketAddr = if resolver.is_ipv4() {
             "0.0.0.0:0".parse().ok()?

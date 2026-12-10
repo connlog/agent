@@ -21,7 +21,6 @@
 //! platform could not be reached.
 
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
@@ -361,10 +360,7 @@ pub fn run_history_cli(since: &str, limit: usize, format: DiagnosticsFormat) -> 
     let lookback = crate::features::heartbeat_telemetry::parse_lookback(since)?;
     let path = super::ring_path(&crate::features::heartbeat_telemetry::default_state_dir());
     let all = ring::read(&path);
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let now = crate::clock::now_unix_secs();
     let since = now.saturating_sub(lookback.as_secs());
     match format {
         DiagnosticsFormat::Text => print!("{}", render_text(&path, &all, since, limit)),

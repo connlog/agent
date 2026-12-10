@@ -24,7 +24,6 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -187,12 +186,6 @@ pub fn pending() -> bool {
     PENDING.load(Ordering::SeqCst)
 }
 
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
 /// Record every panic from here on in `state_dir`, then hand it to the hook
 /// that was there before. A report left by the last run is sent too.
 pub fn install(state_dir: PathBuf, agent_version: &'static str) {
@@ -214,7 +207,7 @@ pub fn install(state_dir: PathBuf, agent_version: &'static str) {
                 // Only fixed text: a `String` payload was formatted at run time.
                 message: info.payload().downcast_ref::<&'static str>().copied(),
                 thread: thread.name(),
-                panicked_at: unix_now(),
+                panicked_at: crate::clock::now_unix_secs(),
             },
         );
         previous(info);

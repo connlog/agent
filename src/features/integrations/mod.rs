@@ -27,6 +27,7 @@ pub mod proxmox_storage;
 pub mod redfish;
 pub mod snmp;
 pub mod switch;
+pub mod synology;
 pub mod values;
 
 use std::collections::BTreeMap;
@@ -88,6 +89,16 @@ impl Failure {
                 "the user, its passwords or its security level were refused"
             }
             (Self::Forbidden, Kind::Snmp) => "the community's or user's view does not cover this",
+            (Self::Timeout, Kind::Synology) => {
+                "no answer in time (is SNMP on in DSM's Control Panel → Terminal & SNMP? With v2c, a wrong community gets no answer at all)"
+            }
+            (Self::Auth, Kind::Synology) => {
+                "the user, its passwords or its security level were refused"
+            }
+            (Self::Forbidden, Kind::Synology) => "the community's or user's view does not cover this",
+            (Self::Invalid, Kind::Synology) => {
+                "it answered, but not with Synology's MIB: is this a Synology NAS on DSM?"
+            }
             (Self::Auth, Kind::Redfish) => "the user or its password was refused",
             (Self::Forbidden, Kind::Redfish) => {
                 "the account cannot read this (give it the ReadOnly role)"
@@ -118,6 +129,8 @@ pub enum Kind {
     Opnsense,
     Snmp,
     Redfish,
+    /// A Synology NAS, read over SNMP from its own MIB (W.16).
+    Synology,
 }
 
 impl Kind {
@@ -127,6 +140,7 @@ impl Kind {
             Self::Opnsense => "opnsense",
             Self::Snmp => "snmp",
             Self::Redfish => "redfish",
+            Self::Synology => "synology",
         }
     }
 }
@@ -151,7 +165,7 @@ pub enum Access {
         token_secret: String,
         fingerprint: Option<pinning::Fingerprint>,
     },
-    /// A switch or router: SNMP over UDP, at `snmp://host[:port]`.
+    /// A switch, a router or a Synology NAS: SNMP over UDP, at `snmp://host[:port]`.
     Snmp {
         host: String,
         port: u16,
@@ -390,10 +404,11 @@ impl Integration {
             Some("opnsense") => Kind::Opnsense,
             Some("snmp") => Kind::Snmp,
             Some("redfish") => Kind::Redfish,
-            _ => return Err("kind: expected proxmox, opnsense, snmp or redfish".into()),
+            Some("synology") => Kind::Synology,
+            _ => return Err("kind: expected proxmox, opnsense, snmp, redfish or synology".into()),
         };
         let access = match kind {
-            Kind::Snmp => Access::parse_snmp(&get)?,
+            Kind::Snmp | Kind::Synology => Access::parse_snmp(&get)?,
             Kind::Proxmox | Kind::Opnsense | Kind::Redfish => Access::parse_https(&get)?,
         };
         Ok(Self {
@@ -451,6 +466,8 @@ pub struct State {
     pub switch: Option<switch::Report>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub redfish: Option<redfish::Report>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub synology: Option<synology::Report>,
 }
 
 #[derive(Debug, Serialize)]
@@ -459,16 +476,9 @@ pub struct Report {
     pub integrations: Vec<State>,
 }
 
-/// Seconds since the Unix epoch; 0 for a clock set before it, which only
-/// widens the window of failed backups asked for.
-fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
 /// One integration read now. `names`: whether the workspace takes device
-/// names, which only a firewall's leases carry.
+/// names: a firewall's leases, a controller's drive serial numbers and a
+/// NAS's serial number are only read with them.
 pub fn read_one(integration: &Integration, names: bool) -> State {
     let mut state = State {
         name: integration.name.clone(),
@@ -478,6 +488,7 @@ pub fn read_one(integration: &Integration, names: bool) -> State {
         opnsense: None,
         switch: None,
         redfish: None,
+        synology: None,
     };
     let read = match &integration.access {
         Access::Https {
@@ -493,19 +504,30 @@ pub fn read_one(integration: &Integration, names: bool) -> State {
                 .and_then(|api| redfish::read(&api, names))
                 .map(|report| state.redfish = Some(report)),
             _ => proxmox::HttpApi::new(url, id, secret, *pin)
-                .and_then(|api| proxmox::read(&api, unix_now()))
+                .and_then(|api| proxmox::read(&api, crate::clock::now_unix_secs()))
                 .map(|report| state.proxmox = Some(report)),
         },
         Access::Snmp {
             host,
             port,
             security,
-        } => snmp::Udp::connect(host, *port)
-            .and_then(|wire| switch::read(&mut snmp::Client::new(wire, security)))
-            .map(|mut report| {
-                report.address = host.parse::<std::net::IpAddr>().ok().map(|a| a.to_string());
-                state.switch = Some(report);
-            }),
+        } => {
+            let address = host.parse::<std::net::IpAddr>().ok().map(|a| a.to_string());
+            snmp::Udp::connect(host, *port).and_then(|wire| {
+                let mut client = snmp::Client::new(wire, security);
+                if integration.kind == Kind::Synology {
+                    synology::read(&mut client, names).map(|mut report| {
+                        report.address = address;
+                        state.synology = Some(report);
+                    })
+                } else {
+                    switch::read(&mut client).map(|mut report| {
+                        report.address = address;
+                        state.switch = Some(report);
+                    })
+                }
+            })
+        }
     };
     state.error = read.err();
     state
@@ -534,6 +556,7 @@ pub fn read_all(integrations: &[Integration], names: bool) -> Report {
                         opnsense: None,
                         switch: None,
                         redfish: None,
+                        synology: None,
                     })
                 })
                 .collect()
@@ -708,8 +731,11 @@ fn upload_interfaces(
                 continue;
             };
             let series = rates.series(&switch.name, Instant::now(), &reading);
-            let body =
-                crate::features::series::encode_integration(unix_now(), &switch.name, &series);
+            let body = crate::features::series::encode_integration(
+                crate::clock::now_unix_secs(),
+                &switch.name,
+                &series,
+            );
             let sent = client.upload_network(
                 crate::features::series::METRICS_PATH,
                 crate::features::series::CONTENT_TYPE,
@@ -864,6 +890,7 @@ mod tests {
             opnsense: None,
             switch: None,
             redfish: None,
+            synology: None,
         };
         let json = serde_json::to_value(Report {
             version: 1,

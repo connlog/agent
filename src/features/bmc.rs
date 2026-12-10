@@ -34,7 +34,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use log::{info, warn};
@@ -586,6 +586,11 @@ impl RedfishClient {
             // BMC credentials the operator already chose to use here.
             .danger_accept_invalid_certs(config.insecure_tls)
             .redirect(reqwest::redirect::Policy::none())
+            // The BMC is on the operator's own network: never through the
+            // proxy HTTPS_PROXY names for ConnLog traffic, which may not reach
+            // it and has no business seeing where the BMC is (as for the
+            // collector's integrations and checks).
+            .no_proxy()
             .user_agent(concat!("connlog-agent/", env!("CARGO_PKG_VERSION")))
             .build()
             .context("Failed to create BMC HTTP client")?;
@@ -1060,10 +1065,7 @@ impl PlatformReporter {
 // ── Poller thread ───────────────────────────────────────────────
 
 fn unix_ms_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u64::MAX as u128) as u64)
-        .unwrap_or(0)
+    crate::clock::now_unix_millis().min(u64::MAX as u128) as u64
 }
 
 /// Stop-aware sleep in 500ms ticks; Err(()) when shutdown was requested.

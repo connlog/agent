@@ -93,6 +93,59 @@ installer again); the agent never replaces its own binary there, and `install`, 
 `update` refuse (`CONNLOG_PACKAGING=freebsd`, which the rc.d script sets). `config` works, on
 `/usr/local/etc/connlog/agent.conf`.
 
+### Behind an HTTPS proxy
+
+A server with no direct way out reaches ConnLog through any standard HTTP proxy that supports
+`CONNECT` (Squid, tinyproxy, the proxy on an OPNsense firewall), set with the standard
+`HTTPS_PROXY` variable. Only one machine needs internet access: the proxy. Every agent still
+talks TLS to `connlog.com` itself through the tunnel and keeps its own token, so the proxy sees
+the hostname and byte counts but cannot read, change or fake what any server reports. Updates take
+the same path and are verified against the agent's signing key as always.
+
+On Linux, install through the proxy (curl reads `HTTPS_PROXY`; `sudo` drops it unless it is given
+again), then tell the service where the proxy is and restart it:
+
+```bash
+curl -x http://proxy.lan:3128 -fsSL https://connlog.com/install.sh \
+  | sudo HTTPS_PROXY=http://proxy.lan:3128 CONNLOG_TOKEN=<TOKEN> sh -s -- --install
+echo 'HTTPS_PROXY="http://proxy.lan:3128"' | sudo tee -a /etc/connlog/agent.conf
+sudo systemctl restart connlog-agent
+```
+
+On FreeBSD and OPNsense, `fetch(1)` reads `HTTP_PROXY` for both schemes; the agent reads
+`HTTPS_PROXY` from `/usr/local/etc/connlog/agent.conf` (no quotes there):
+
+```sh
+HTTP_PROXY=http://proxy.lan:3128 fetch -o - https://connlog.com/install.sh \
+  | HTTP_PROXY=http://proxy.lan:3128 HTTPS_PROXY=http://proxy.lan:3128 CONNLOG_TOKEN=<TOKEN> sh -s -- --install
+echo 'HTTPS_PROXY=http://proxy.lan:3128' >> /usr/local/etc/connlog/agent.conf
+service connlog_agent restart
+```
+
+In Docker, set `HTTPS_PROXY` in the container's environment.
+
+A reinstall keeps the line. What the proxy must allow, all on port 443:
+
+| Host | When |
+| --- | --- |
+| `connlog.com` | always: reports, config, updates |
+| `github.com`, `api.github.com`, `objects.githubusercontent.com` | the installer only, for the signed release |
+
+Things to know:
+
+- **A proxy that decrypts TLS is refused.** The agent trusts only the public certificate
+  authorities built into it, never the host's store, so a middlebox that re-signs `connlog.com`
+  fails as `tls_error` (see [Heartbeat delivery diagnostics](#heartbeat-delivery-diagnostics)).
+  Exempt `connlog.com` from inspection.
+- **The local network never goes through the proxy.** A collector's integrations (Proxmox,
+  OPNsense, SNMP, Redfish), the on-host BMC and the checks connect directly whatever
+  `HTTPS_PROXY` says, so the proxy never sees their addresses or credentials.
+- **The proxy is a single point of failure for the servers behind it.** If it stops, they all go
+  quiet at once and each opens its own incident. Run an agent on the proxy host too, so its own
+  incident says which one to look at first.
+- `NO_PROXY` is honoured too; `connlog-agent diagnostics check-config` tests the path from the
+  shell (run it with the same `HTTPS_PROXY`).
+
 ### Environment variables
 
 | Variable                          | Description                                                                                                                                                                          |
@@ -115,6 +168,7 @@ installer again); the agent never replaces its own binary there, and `install`, 
 | `CONNLOG_PROBE_PUBLIC`            | `true` to let network map probes reach addresses outside the private ranges (RFC 1918, 100.64/10, 169.254/16, fc00::/7, fe80::/10). Off by default: public targets are reported `skipped`. |
 | `CONNLOG_PACKAGING`               | `docker` in the Docker image: no self-update, no remote reboot, and the commands that change a systemd install refuse. Set by the image; anything else is a systemd install. |
 | `CONNLOG_HOST_ROOT`               | Where the host's root is mounted when the agent does not run in it (`/host` in the image): disks and the machine id are read through it. Only an absolute path other than `/` that exists counts. |
+| `HTTPS_PROXY`, `NO_PROXY`         | The standard proxy variables, for a server whose only way out is a proxy. See [Behind an HTTPS proxy](#behind-an-https-proxy). |
 | `CONNLOG_ALLOWED_ENDPOINT_DOMAINS`| Comma-separated extra domains the agent will trust for heartbeat **endpoint assignments** (see below), in addition to `connlog.com`; only relevant for self-hosted/regional setups |
 | `CONNLOG_BMC_ENDPOINT`            | Optional. The Redfish endpoint of this machine's BMC (iDRAC, iLO, OpenBMC), e.g. `https://10.0.0.120`. With the username and password below, the agent polls it for hardware health (drives, volumes, controllers, fans, PSUs, temperatures) and reports it to ConnLog. Also set by `install --bmc-endpoint ...`. |
 | `CONNLOG_BMC_USERNAME`, `CONNLOG_BMC_PASSWORD` | BMC credentials, for a read-only account: the agent logs a warning at start when the controller says the account can do more. Stored in `/etc/connlog/agent.conf` (0600 root), sent only to the configured BMC origin, never to ConnLog. |

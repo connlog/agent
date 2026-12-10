@@ -15,7 +15,10 @@
 # Its settings, the token among them, are in /usr/local/etc/connlog/agent.conf
 # (root:connlog 0640): one NAME=value per line, the names agent.conf uses on
 # Linux (CONNLOG_TOKEN, CONNLOG_DISCOVERY, ...), no quotes. Read, never run:
-# only lines naming a CONNLOG_ variable are taken, and nothing is evaluated.
+# only lines naming a CONNLOG_ variable, HTTPS_PROXY or NO_PROXY are taken,
+# and nothing is evaluated. The two proxy names are the standard ones the
+# agent's HTTP client reads, for a firewall with no direct way out
+# (apps/agent/README.md, "Behind an HTTPS proxy").
 
 . /etc/rc.subr
 
@@ -43,7 +46,7 @@ connlog_agent_prestart()
 	fi
 	while IFS='=' read -r key value; do
 		case "${key}" in
-		CONNLOG_[A-Z0-9_]*) export "${key}=${value}" ;;
+		CONNLOG_[A-Z0-9_]* | HTTPS_PROXY | NO_PROXY) export "${key}=${value}" ;;
 		esac
 	done < "${connlog_agent_conf}"
 	# Where it runs, whatever the file says: a package is updated by a new

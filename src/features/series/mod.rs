@@ -610,9 +610,7 @@ fn run(
         // one upload now and the next a minute later, never a burst.
         next = (next + INTERVAL).max(now + Duration::from_secs(1));
         let series = collect(&mut sources, toggles.get());
-        let at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
+        let at = crate::clock::now_unix_secs();
         let body = encode(at, &series);
         let outcome = client.upload_network(METRICS_PATH, CONTENT_TYPE, body);
         if let Some(line) = log.note(&outcome, series.len()) {

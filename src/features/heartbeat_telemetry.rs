@@ -286,10 +286,7 @@ impl EventBuilder {
     }
 
     fn finish(self, now: SystemTime) -> TelemetryEvent {
-        let ms = now
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
+        let ms = crate::clock::unix_millis(now);
         let outcome = match self.event_type {
             EventType::Accepted => "accepted",
             EventType::RetryScheduled => "retry",
@@ -644,10 +641,7 @@ pub fn load_events(dir: &Path, since: Duration, limit: usize, now: SystemTime) -
         }
     }
 
-    let now_ms = now
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+    let now_ms = crate::clock::unix_millis(now);
     let cutoff = now_ms.saturating_sub(since.as_millis());
     events.retain(|e| e.ts_unix_ms >= cutoff);
 
@@ -831,10 +825,7 @@ pub fn build_report(
 ) -> DiagnosticsReport {
     let outcome = load_events(dir, since, limit, now);
     let summary = summarize(&outcome.events);
-    let now_ms = now
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+    let now_ms = crate::clock::unix_millis(now);
     DiagnosticsReport {
         generated_at_utc: format_unix_ms_utc(now_ms),
         period_label: period_label.to_string(),

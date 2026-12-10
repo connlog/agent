@@ -8,7 +8,7 @@ use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use crate::heartbeat::UpdateInfo;
 use crate::http::{is_transient_http_status, transient_retry_delay};
@@ -791,13 +791,6 @@ fn read_marker_version() -> Option<String> {
         .map(|v| v.trim().to_string())
 }
 
-fn unix_now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 /// Record that `version` could not be applied, so the agent stops downloading
 /// it on every heartbeat. Best effort: a note that cannot be written only
 /// costs repeated downloads, never correctness.
@@ -812,7 +805,7 @@ fn note_apply_failure(version: &str, err: &anyhow::Error) {
     let note = format!(
         "version={}\nat={}\nreason={}\n",
         version,
-        unix_now_secs(),
+        crate::clock::now_unix_secs(),
         reason
     );
     if let Err(write_err) = write_note(Path::new(UPDATE_FAILED_NOTE), &note) {
@@ -857,7 +850,7 @@ fn write_note(path: &Path, note: &str) -> std::io::Result<()> {
 /// the cooldown.
 fn recent_apply_failure(version: &str) -> Option<String> {
     let text = fs::read_to_string(UPDATE_FAILED_NOTE).ok()?;
-    parse_apply_failure(&text, version, unix_now_secs())
+    parse_apply_failure(&text, version, crate::clock::now_unix_secs())
 }
 
 fn parse_apply_failure(note: &str, version: &str, now: u64) -> Option<String> {
@@ -979,59 +972,6 @@ fn asset_names(tag_name: &str) -> (String, String, String) {
     let sig_name = format!("{}.sig", binary_name);
     let sha256_name = format!("{}.sha256", binary_name);
     (binary_name, sig_name, sha256_name)
-}
-
-/// Periodically check GitHub releases for a newer version and stage an update.
-///
-/// This runs independently of the platform heartbeat update mechanism.
-/// Designed for automatic background use (every 5 minutes from the main loop).
-///
-/// Returns:
-/// - `Ok(true)`  - update staged, caller should exit for systemd to apply it
-/// - `Ok(false)` - no update available or skipped
-/// - `Err(..)`   - check or download failed
-///
-/// NOTE: As of v0.4.x the agent no longer calls this on a timer — updates are
-/// delivered exclusively through the platform heartbeat response. This function
-/// is retained as a manual / break-glass fallback (e.g. when the platform is
-/// unreachable for an extended period and an operator wants to force-pull from
-/// upstream). `#[allow(dead_code)]` keeps it linked without warnings.
-#[allow(dead_code)]
-pub fn check_github_for_update() -> Result<bool> {
-    if !has_signing_key() {
-        return Ok(false);
-    }
-
-    let client = metadata_client()?;
-
-    let (latest_version, release) = match fetch_github_release_if_newer(&client)? {
-        Some(r) => r,
-        None => return Ok(false),
-    };
-
-    info!(
-        "UPDATE (GitHub): v{} → v{} available, preparing update...",
-        env!("CARGO_PKG_VERSION"),
-        latest_version
-    );
-
-    let (binary_name, sig_name, sha256_name) = asset_names(&release.tag_name);
-    let (binary_asset, sig_asset, sha256_asset) =
-        find_release_assets(&release, &binary_name, &sig_name, &sha256_name)?;
-
-    let dl_client = download_client()?;
-
-    let expected_sha256 = download_sha256(&dl_client, &sha256_asset.browser_download_url)?;
-
-    stage_verified_update(
-        &dl_client,
-        &binary_asset.browser_download_url,
-        &sig_asset.browser_download_url,
-        &expected_sha256,
-        &latest_version,
-    )?;
-
-    Ok(true)
 }
 
 /// Run a manual update check against GitHub and apply directly.

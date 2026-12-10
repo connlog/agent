@@ -6,6 +6,60 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.38.0] — 2026-12-09
+
+### Added
+
+- **Synology NAS as an integration** (`integration add --kind synology --url
+  snmp://host`, W.16). A collector reads DSM's own SNMP MIB, v3 or v2c, with
+  the same options as a switch: the system, power supply and fan status, the
+  temperature, the model and DSM version and whether an update waits, each
+  drive's health, temperature, bad sectors and remaining life, each RAID
+  group's state and size, and the UPS's status, charge and load. Each part
+  goes as a hardware component, as a management controller's do, so the
+  platform raises an incident for a failing drive, a degraded or crashed RAID
+  group, a failed fan or power supply, overheating, or a UPS on battery. The
+  NAS's serial number is sent only while the workspace takes device names.
+  Run in the agent's container on the NAS itself, it reads `snmp://127.0.0.1`.
+- **SNMP's opaque float is read**, as Net-SNMP sends a UPS's charge and load.
+
+### Fixed
+
+- **`integration` works in the Docker image.** It refused anyone but root,
+  and `docker compose exec` runs as the image's unprivileged user, so the
+  documented way to add an integration in a container always failed. In the
+  container the agent's own user, which owns the integrations' volume, may
+  now run it; everywhere else it is still root's.
+
+## [1.37.2] — 2026-12-08
+
+### Fixed
+
+- **An OPNsense or FreeBSD agent behind a proxy can reach ConnLog.** The rc.d
+  script took only `CONNLOG_*` lines from `agent.conf`, so an `HTTPS_PROXY`
+  line there never reached the agent. It now takes `HTTPS_PROXY` and
+  `NO_PROXY` too, read as before, never run.
+- **The on-host BMC is read directly, never through the proxy.** With
+  `HTTPS_PROXY` set, the Redfish client of `CONNLOG_BMC_ENDPOINT` sent its
+  requests to the proxy, which may not reach the BMC. It now connects
+  directly, like a collector's integrations and the checks.
+
+### Documentation
+
+- **Behind an HTTPS proxy** in the README: how a server with no direct
+  internet access reports through Squid or any `CONNECT` proxy, what the
+  proxy must allow, and why a TLS-inspecting proxy is refused.
+
+## [1.37.1] — 2026-12-08
+
+### Changed
+
+- **No change in behaviour: internal clean-up.** Every upload builds its
+  request (bearer token, `X-Machine-Id`) in one place, the clock is read as
+  Unix time through one module, and two unused leftovers are gone: the
+  timer-driven GitHub update check (manual `--update` is unchanged) and two
+  config path constants nothing read.
+
 ## [1.37.0] — 2026-12-08
 
 ### Fixed

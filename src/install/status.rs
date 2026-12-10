@@ -2,7 +2,7 @@
 //! and the one thing to do next, in a few lines a person reads at a glance.
 //! systemd's own output still follows it.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use crate::features::heartbeat_telemetry::{self as telemetry, TelemetryEvent};
 
@@ -177,10 +177,7 @@ pub fn render(status: &Status) -> String {
 
 /// The newest heartbeat among a day's events, oldest first.
 pub fn heartbeat_of(events: &[TelemetryEvent], now: SystemTime) -> Heartbeat {
-    let now_ms = now
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+    let now_ms = crate::clock::unix_millis(now);
     let ago = |event: &TelemetryEvent| (now_ms.saturating_sub(event.ts_unix_ms) / 1000) as u64;
     let accepted = events.iter().rev().find(|e| e.outcome == "accepted");
     let failed = events.iter().rev().find(|e| e.outcome == "failed");

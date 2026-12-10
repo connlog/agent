@@ -22,7 +22,6 @@
 //! platform an answer, never the heartbeat.
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const REBOOT_STATE_HEADER: &str = "X-Reboot-State";
 pub const REBOOT_MESSAGE_HEADER: &str = "X-Reboot-Message";
@@ -96,17 +95,14 @@ fn attempt_path(state_dir: &Path) -> PathBuf {
     state_dir.join(ATTEMPT_FILE)
 }
 
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 /// Remember that we are about to exit for a reboot. Returns false when the
 /// record could not be written (the reboot still goes ahead).
 pub fn record_attempt(state_dir: &Path, boot_id: Option<&str>) -> bool {
-    let body = format!("{}\n{}\n", boot_id.unwrap_or("-"), now_secs());
+    let body = format!(
+        "{}\n{}\n",
+        boot_id.unwrap_or("-"),
+        crate::clock::now_unix_secs()
+    );
     std::fs::write(attempt_path(state_dir), body).is_ok()
 }
 
@@ -125,7 +121,7 @@ pub fn take_attempt_outcome(
     let path = attempt_path(state_dir);
     let body = std::fs::read_to_string(&path).ok()?;
     let _ = std::fs::remove_file(&path);
-    outcome(&body, boot_id, uptime_secs, now_secs())
+    outcome(&body, boot_id, uptime_secs, crate::clock::now_unix_secs())
 }
 
 fn outcome(

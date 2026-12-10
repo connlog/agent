@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use log::{info, warn};
 
@@ -35,13 +35,6 @@ pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(60);
 
 pub fn ring_path(state_dir: &Path) -> PathBuf {
     state_dir.join(RING_FILE)
-}
-
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }
 
 struct Inner {
@@ -65,7 +58,7 @@ impl Recorder {
     /// cannot be opened: the agent then runs without a recorder.
     pub fn open(state_dir: &Path, boot_id: Option<&str>) -> Option<Recorder> {
         let path = ring_path(state_dir);
-        match Ring::open(&path, ring::DEFAULT_SLOTS, now_secs()) {
+        match Ring::open(&path, ring::DEFAULT_SLOTS, crate::clock::now_unix_secs()) {
             Ok(ring) => Some(Recorder {
                 inner: Arc::new(Mutex::new(Inner { ring, last: None })),
                 boot_tag: signals::boot_tag(boot_id),
@@ -97,7 +90,7 @@ impl Recorder {
     pub fn record_sample(&self, kind: Kind, frame: [u8; 32], heartbeat_failing: bool) {
         let s = signals::read();
         self.write(Record {
-            time: now_secs(),
+            time: crate::clock::now_unix_secs(),
             frame,
             boot_tag: self.boot_tag,
             oom_kills: s.oom_kills,
@@ -123,7 +116,7 @@ impl Recorder {
             .last;
         let s = signals::read();
         self.write(Record {
-            time: now_secs(),
+            time: crate::clock::now_unix_secs(),
             frame: last.map(|r| r.frame).unwrap_or([0u8; 32]),
             boot_tag: self.boot_tag,
             oom_kills: s.oom_kills,

@@ -34,8 +34,9 @@ mod tests {
         assert!(POST_INSTALL.contains(&format!("pw useradd {SERVICE_GROUP}")));
     }
 
-    /// The rc.d script takes `CONNLOG_` lines only and evaluates nothing:
-    /// no `.` or `eval` of the settings file.
+    /// The rc.d script takes `CONNLOG_` lines and the two standard proxy
+    /// names only, and evaluates nothing: no `.` or `eval` of the settings
+    /// file.
     #[test]
     fn the_rc_script_reads_the_settings_without_running_them() {
         let commands: Vec<&str> = RC_SCRIPT
@@ -47,6 +48,7 @@ mod tests {
         assert!(!commands
             .iter()
             .any(|l| l.starts_with(". ") && l.contains("conf")));
-        assert!(RC_SCRIPT.contains("CONNLOG_[A-Z0-9_]*) export \"${key}=${value}\""));
+        assert!(RC_SCRIPT
+            .contains("CONNLOG_[A-Z0-9_]* | HTTPS_PROXY | NO_PROXY) export \"${key}=${value}\""));
     }
 }

@@ -9,7 +9,7 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 
@@ -191,10 +191,7 @@ impl Host {
     fn heard(self, since: SystemTime) -> Option<Heard> {
         let now = SystemTime::now();
         let window = now.duration_since(since).unwrap_or_default() + Duration::from_secs(5);
-        let since_ms = since
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
+        let since_ms = crate::clock::unix_millis(since);
         let log = heartbeat_telemetry::load_events(&self.state_dir(), window, 200, now);
         let recent = log.events.iter().filter(|e| e.ts_unix_ms >= since_ms);
         let mut failed = None;
@@ -235,10 +232,7 @@ impl Host {
     fn last_words(self, since: SystemTime) -> String {
         match self {
             Host::Systemd => {
-                let at = since
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs();
+                let at = crate::clock::unix_secs(since);
                 system_command("journalctl")
                     .args(["-u", "connlog-agent", "--no-pager", "-o", "cat", "-n", "6"])
                     .arg(format!("--since=@{at}"))

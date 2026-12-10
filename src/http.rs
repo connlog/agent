@@ -33,6 +33,9 @@ const REQUEST_ID_HEADER: &str = "X-ConnLog-Request-Id";
 pub const CPU_CORE_COUNT_HEADER: &str = "X-Cpu-Core-Count";
 /// The current boot's id (`identity::boot_id`); omitted when unreadable.
 pub const BOOT_ID_HEADER: &str = "X-Boot-Id";
+/// The host's stable machine id (`identity.rs`): the platform binds a token to
+/// the first machine that sends it and refuses it from any other (409).
+pub const MACHINE_ID_HEADER: &str = "X-Machine-Id";
 /// Whether this host accepts remote reboot (`CONNLOG_ALLOW_REMOTE_REBOOT`).
 pub const REMOTE_REBOOT_HEADER: &str = "X-Remote-Reboot";
 pub const REMOTE_REBOOT_ALLOWED: &str = "allowed";
@@ -642,7 +645,7 @@ impl ApiClient {
 
         if let Some(mid) = &self.machine_id {
             headers.insert(
-                "X-Machine-Id",
+                MACHINE_ID_HEADER,
                 HeaderValue::from_str(mid).context("Failed to create machine-id header")?,
             );
         }
@@ -1092,23 +1095,31 @@ impl ApiClient {
         Ok(())
     }
 
+    /// A POST of one upload to `path`, carrying the agent's bearer token and,
+    /// when the host has one, its machine id: what every upload but the
+    /// heartbeat sends. The platform refuses an upload from another machine
+    /// than the token is bound to (409).
+    fn upload_request(&self, path: &str, content_type: &str) -> reqwest::blocking::RequestBuilder {
+        // SECURITY: Never log the token
+        let request = self
+            .client
+            .post(format!("{}{path}", self.base_url))
+            .header(CONTENT_TYPE, content_type)
+            .header(AUTHORIZATION, format!("Bearer {}", self.token));
+        match &self.machine_id {
+            Some(mid) => request.header(MACHINE_ID_HEADER, mid),
+            None => request,
+        }
+    }
+
     /// Send flight-recorder history (`application/vnd.connlog.history.v1`)
     /// to the control plane. Same auth and machine binding as a heartbeat.
     pub fn upload_history(&self, body: Vec<u8>) -> Result<(), ApiError> {
-        let url = format!("{}/api/agents/history", self.base_url);
-        // SECURITY: Never log the token
-        let mut request = self
-            .client
-            .post(&url)
-            .header(
-                CONTENT_TYPE,
+        let response = self
+            .upload_request(
+                "/api/agents/history",
                 crate::features::flight_recorder::upload::CONTENT_TYPE,
             )
-            .header(AUTHORIZATION, format!("Bearer {}", self.token));
-        if let Some(mid) = &self.machine_id {
-            request = request.header("X-Machine-Id", mid);
-        }
-        let response = request
             .body(body)
             .send()
             .context("Failed to send flight-recorder history")?;
@@ -1133,17 +1144,8 @@ impl ApiClient {
         content_type: &'static str,
         body: Vec<u8>,
     ) -> Result<bool, ApiError> {
-        let url = format!("{}{path}", self.base_url);
-        // SECURITY: Never log the token
-        let mut request = self
-            .client
-            .post(&url)
-            .header(CONTENT_TYPE, content_type)
-            .header(AUTHORIZATION, format!("Bearer {}", self.token));
-        if let Some(mid) = &self.machine_id {
-            request = request.header("X-Machine-Id", mid);
-        }
-        let response = request
+        let response = self
+            .upload_request(path, content_type)
             .body(body)
             .send()
             .with_context(|| format!("Failed to send {path}"))?;
@@ -1171,17 +1173,8 @@ impl ApiClient {
     /// Send the previous boot's last words (opt-in, already redacted) to
     /// the control plane, for the outage the history just explained.
     pub fn upload_postmortem(&self, text: String) -> Result<(), ApiError> {
-        let url = format!("{}/api/agents/postmortem", self.base_url);
-        // SECURITY: Never log the token
-        let mut request = self
-            .client
-            .post(&url)
-            .header(CONTENT_TYPE, "text/plain; charset=utf-8")
-            .header(AUTHORIZATION, format!("Bearer {}", self.token));
-        if let Some(mid) = &self.machine_id {
-            request = request.header("X-Machine-Id", mid);
-        }
-        let response = request
+        let response = self
+            .upload_request("/api/agents/postmortem", "text/plain; charset=utf-8")
             .body(text)
             .send()
             .context("Failed to send the post-mortem")?;
@@ -1201,17 +1194,8 @@ impl ApiClient {
         &self,
         report: &crate::features::panic_report::PanicReport,
     ) -> Result<(), ApiError> {
-        let url = format!("{}/api/agents/panic", self.base_url);
-        // SECURITY: Never log the token
-        let mut request = self
-            .client
-            .post(&url)
-            .header(CONTENT_TYPE, "application/json")
-            .header(AUTHORIZATION, format!("Bearer {}", self.token));
-        if let Some(mid) = &self.machine_id {
-            request = request.header("X-Machine-Id", mid);
-        }
-        let response = request
+        let response = self
+            .upload_request("/api/agents/panic", "application/json")
             .json(report)
             .send()
             .context("Failed to send the panic report")?;

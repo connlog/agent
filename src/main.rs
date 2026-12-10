@@ -21,6 +21,7 @@ macro_rules! protocol_fixture {
 // ── Core plumbing (crate root) ──────────────────────────────────
 // The minimum an agent needs to authenticate, resolve where to send
 // heartbeats, speak the wire protocol, and transport them.
+mod clock;
 mod config;
 mod defaults;
 mod endpoint_assignment;
@@ -168,12 +169,6 @@ fn jittered_duration(base: Duration, pct: u64) -> Duration {
     Duration::from_millis(jittered_ms)
 }
 
-fn unix_ms(time: SystemTime) -> Option<u128> {
-    time.duration_since(UNIX_EPOCH)
-        .ok()
-        .map(|duration| duration.as_millis())
-}
-
 #[derive(Debug, Clone)]
 struct QuickActionPollState {
     enabled: bool,
@@ -275,8 +270,8 @@ impl QuickActionPollState {
         QuickActionPollingReport {
             enabled: self.enabled,
             poll_interval_seconds: self.interval_secs,
-            last_poll_at_unix_ms: self.last_poll_at.and_then(unix_ms),
-            next_poll_at_unix_ms: self.next_poll_at.and_then(unix_ms),
+            last_poll_at_unix_ms: self.last_poll_at.map(crate::clock::unix_millis),
+            next_poll_at_unix_ms: self.next_poll_at.map(crate::clock::unix_millis),
         }
     }
 

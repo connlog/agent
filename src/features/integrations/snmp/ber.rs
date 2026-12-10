@@ -11,6 +11,9 @@ pub const OID: u8 = 0x06;
 pub const SEQUENCE: u8 = 0x30;
 pub const IP_ADDRESS: u8 = 0x40;
 pub const COUNTER32: u8 = 0x41;
+/// Opaque (RFC 2578): another BER value wrapped in octets. Net-SNMP, and so
+/// Synology's DSM, sends a float this way (RFC draft "opaque float").
+pub const OPAQUE: u8 = 0x44;
 pub const GAUGE32: u8 = 0x42;
 pub const TIMETICKS: u8 = 0x43;
 pub const COUNTER64: u8 = 0x46;
@@ -28,6 +31,8 @@ pub enum Value {
     Ip([u8; 4]),
     /// Counter32, Gauge32, TimeTicks, Counter64.
     Unsigned(u64),
+    /// Opaque: its content as sent; `as_float` reads the float in it.
+    Opaque(Vec<u8>),
     /// noSuchObject, noSuchInstance: nothing there.
     Missing,
     EndOfMib,
@@ -42,6 +47,23 @@ impl Value {
             Self::Unsigned(n) => i64::try_from(*n).ok(),
             _ => None,
         }
+    }
+
+    /// A number, whichever way the agent sent it: an integer, an unsigned
+    /// value, or Net-SNMP's opaque float (tag 0x9f78, 4 bytes) or double
+    /// (0x9f79, 8 bytes), both big-endian IEEE 754.
+    pub fn as_float(&self) -> Option<f64> {
+        match self {
+            Self::Opaque(content) => match content.as_slice() {
+                [0x9f, 0x78, 4, bytes @ ..] => {
+                    Some(f64::from(f32::from_be_bytes(bytes.try_into().ok()?)))
+                }
+                [0x9f, 0x79, 8, bytes @ ..] => Some(f64::from_be_bytes(bytes.try_into().ok()?)),
+                _ => None,
+            },
+            other => other.as_int().map(|n| n as f64),
+        }
+        .filter(|n| n.is_finite())
     }
 
     pub fn as_bytes(&self) -> Option<&[u8]> {
@@ -249,6 +271,7 @@ pub fn decode_value(tag: u8, content: &[u8]) -> Result<Value, Malformed> {
         COUNTER32 | GAUGE32 | TIMETICKS | COUNTER64 => Value::Unsigned(decode_unsigned(content)?),
         NO_SUCH_OBJECT | NO_SUCH_INSTANCE => Value::Missing,
         END_OF_MIB_VIEW => Value::EndOfMib,
+        OPAQUE => Value::Opaque(content.to_vec()),
         _ => Value::Other,
     })
 }
@@ -256,6 +279,30 @@ pub fn decode_value(tag: u8, content: &[u8]) -> Result<Value, Malformed> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_net_snmps_opaque_float_and_double() {
+        let float = decode_value(OPAQUE, &[0x9f, 0x78, 4, 0x42, 0xc8, 0x00, 0x00]).unwrap();
+        assert_eq!(float.as_float(), Some(100.0));
+        let double = decode_value(
+            OPAQUE,
+            &[
+                0x9f, 0x79, 8, 0x40, 0x2a, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+        )
+        .unwrap();
+        assert_eq!(double.as_float(), Some(13.25));
+        assert_eq!(Value::Integer(42).as_float(), Some(42.0));
+        // Anything else in an opaque, or a float that is no number, is nothing.
+        assert_eq!(
+            decode_value(OPAQUE, &[0x04, 0x01, 0x00])
+                .unwrap()
+                .as_float(),
+            None
+        );
+        let nan = decode_value(OPAQUE, &[0x9f, 0x78, 4, 0x7f, 0xc0, 0x00, 0x00]).unwrap();
+        assert_eq!(nan.as_float(), None);
+    }
 
     #[test]
     fn writes_integers_in_their_shortest_form() {

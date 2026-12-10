@@ -619,6 +619,7 @@ pub mod tests {
                 v[0] = ber::GAUGE32;
                 v
             }
+            Value::Opaque(content) => ber::tlv(ber::OPAQUE, content),
             Value::EndOfMib => ber::tlv(ber::END_OF_MIB_VIEW, &[]),
             _ => ber::tlv(ber::NO_SUCH_OBJECT, &[]),
         }

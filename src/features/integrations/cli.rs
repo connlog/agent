@@ -10,15 +10,20 @@ use anyhow::{bail, Context, Result};
 
 use super::{
     https, load_all, opnsense, parse_snmp_url, pinning, proxmox, proxmox_local, read_one, redfish,
-    snmp, switch, valid_name, valid_url, Access, Integration, Kind, State, DIR,
+    snmp, switch, synology, valid_name, valid_url, Access, Integration, Kind, State, DIR,
 };
 use crate::config::IntegrationCommand;
 
 /// `collector`: whether this agent already runs as a collector
 /// (CONNLOG_COLLECTOR), said only where it cannot be turned on from here.
 pub fn run(command: IntegrationCommand, collector: bool) -> Result<()> {
+    // In the Docker image the agent's own unprivileged user owns the
+    // integrations' volume, and `docker compose exec` runs as that user:
+    // whoever can exec into the container already holds the host's Docker.
+    // Everywhere else the files are root's.
+    let docker = crate::platform::Packaging::current() == crate::platform::Packaging::Docker;
     // SAFETY: geteuid has no preconditions and cannot fail.
-    if unsafe { libc::geteuid() } != 0 {
+    if !docker && unsafe { libc::geteuid() } != 0 {
         bail!("Integrations are root's to manage: run this with sudo");
     }
     match command {
@@ -43,6 +48,7 @@ pub fn run(command: IntegrationCommand, collector: bool) -> Result<()> {
                 "snmp" => Kind::Snmp,
                 "opnsense" => Kind::Opnsense,
                 "redfish" => Kind::Redfish,
+                "synology" => Kind::Synology,
                 _ => Kind::Proxmox,
             };
             if local {
@@ -53,7 +59,9 @@ pub fn run(command: IntegrationCommand, collector: bool) -> Result<()> {
             }
             let url = url.context("--url: the address is needed")?;
             let access = match kind {
-                Kind::Snmp => snmp_access(&url, snmp_version.as_deref(), user, &auth, no_privacy)?,
+                Kind::Snmp | Kind::Synology => {
+                    snmp_access(&url, snmp_version.as_deref(), user, &auth, no_privacy)?
+                }
                 // A controller's account is a user and a password.
                 Kind::Redfish => https_access(
                     kind,
@@ -289,6 +297,39 @@ fn summary_of(state: &State) -> Option<String> {
         .or_else(|| state.opnsense.as_ref().map(firewall_summary))
         .or_else(|| state.switch.as_ref().map(switch_summary))
         .or_else(|| state.redfish.as_ref().map(controller_summary))
+        .or_else(|| state.synology.as_ref().map(nas_summary))
+}
+
+/// "nas-1: DS920+, DSM 7.2-64570 Update 3, 2 drives, 1 volume, 9 parts (2 not OK), an update is waiting".
+fn nas_summary(report: &synology::Report) -> String {
+    let count = |kind: &str| report.components.iter().filter(|c| c.kind == kind).count();
+    let unhealthy = report
+        .components
+        .iter()
+        .filter(|c| c.health != crate::features::bmc::Health::Ok || c.failure_predicted)
+        .count();
+    let mut line = report
+        .name
+        .as_deref()
+        .map(|n| format!("{n}: "))
+        .unwrap_or_default();
+    line.push_str(report.model.as_deref().unwrap_or("Synology NAS"));
+    if let Some(version) = &report.dsm_version {
+        line.push_str(&format!(", {version}"));
+    }
+    line.push_str(&format!(
+        ", {}, {}, {}",
+        plural(count("drive"), "drive", "drives"),
+        plural(count("volume"), "volume", "volumes"),
+        plural(report.components.len(), "part", "parts"),
+    ));
+    if unhealthy > 0 {
+        line.push_str(&format!(" ({unhealthy} not OK)"));
+    }
+    if report.update_available == Some(true) {
+        line.push_str(", a DSM update is waiting");
+    }
+    line
 }
 
 /// "PowerEdge R650, on, 14 parts (1 not OK), controller 14G Monolithic 7.00.00.171".
