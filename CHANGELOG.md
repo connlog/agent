@@ -6,7 +6,17 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.38.0] — 2026-12-09
+## [1.38.1] — 2026-12-10
+
+The release of 1.38.0's changes: 1.38.0 was tagged but never published.
+
+### Fixed
+
+- **The release builds again.** serde 1.0.229 was yanked upstream, so the
+  release's `cargo deny` refused 1.38.0 and built nothing; the lockfile now
+  holds 1.0.230.
+
+## [1.38.0] — 2026-12-09 (not published)
 
 ### Added
 
