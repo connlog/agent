@@ -6,6 +6,25 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.39.0] — 2026-12-10
+
+### Changed
+
+- **The OS version goes on every heartbeat.** `X-Os-Version` no longer waits
+  for `CONNLOG_EXPOSE_SYSTEM_INFO`: a version is shared by thousands of hosts
+  and names none (owner, 2026-12-10). The hostname still waits for it.
+- **DSM's version is its whole build.** `7.2.2-72806-3`: product version,
+  build number and update, which the console writes as DSM's About page does,
+  "7.2.2-72806 Update 3". 1.38.3 sent the product version alone.
+
+### Added
+
+- **The system under a distribution (`X-Os-Base-Version`).** For a
+  distribution the agent tells by its own files, the version of the one it is
+  built on: Proxmox VE's Debian (`12.7`, from `/etc/debian_version`), and
+  OPNsense's and pfSense's FreeBSD (`14.1-RELEASE-p5`, from
+  `freebsd-version`). The console shows "Proxmox VE 8.2.4 on Debian 12.7".
+
 ## [1.38.4] — 2026-12-10
 
 The release of 1.38.3's changes: 1.38.3 was tagged but never published.

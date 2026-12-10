@@ -294,7 +294,7 @@
     "invalid": ["", "rhel,centos", "a b c d e"]
   },
   {
-    "description": "The distribution's exact version: 22.04.3, 12.7, 14.1-RELEASE-p5, 24.7.5_3. Sent only while the host shares system info (CONNLOG_EXPOSE_SYSTEM_INFO), as its hostname is; kept only then.",
+    "description": "The distribution's exact version: 22.04.3, 12.7, 14.1-RELEASE-p5, 24.7.5_3, and Synology DSM's 7.2.2-72806-3 (product, build, update). On every heartbeat from agent 1.39; agents 1.23 to 1.38 sent it only while the host shared system info (CONNLOG_EXPOSE_SYSTEM_INFO).",
     "header": "X-Os-Version",
     "valid": [
       {
@@ -325,6 +325,21 @@
       "22.04/../x",
       "a-version-string-much-longer-than-thirty-two"
     ]
+  },
+  {
+    "description": "The version of the system under a distribution the agent tells by its own files, the first of X-Os-Like: Proxmox VE's Debian (12.7), OPNsense's and pfSense's FreeBSD (14.1-RELEASE-p5). On every heartbeat from agent 1.39 where it reads one; absent for a distribution os-release names, and from older agents.",
+    "header": "X-Os-Base-Version",
+    "valid": [
+      {
+        "sent": "12.7",
+        "read": "12.7"
+      },
+      {
+        "sent": "14.1-RELEASE-p5",
+        "read": "14.1-RELEASE-p5"
+      }
+    ],
+    "invalid": ["", "12 (bookworm)", "a-version-string-much-longer-than-thirty-two"]
   },
   {
     "description": "What the host runs that an integration could read, as on/off values only: proxmox is \"this host is a Proxmox VE node\" (the agent saw /etc/pve or /usr/bin/pvesh; nothing is opened or run). Sent by the daemon on every heartbeat from agent 1.30, keys in this order; absent from older agents and from the Docker image. A case marked \"agent\": false is one this agent never sends and the platform must still read (a newer agent's key, other spacing or case).",

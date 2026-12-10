@@ -724,7 +724,7 @@ fn run_agent_with_shutdown_inner(
     if packaging != platform::Packaging::Docker {
         client.set_found(features::found::Found::detect());
     }
-    client.report_os(expose_system_info);
+    client.report_os();
     client.set_system_ids(&features::system_id::local(
         &features::heartbeat_telemetry::default_state_dir(),
     ));

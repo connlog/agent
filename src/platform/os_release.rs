@@ -8,11 +8,13 @@
 //! theirs, since their os-release says only FreeBSD or Debian, or DSM has
 //! none; everything else by os-release.
 //!
-//! The distribution and its family go on every heartbeat (`X-Os-Id`,
-//! `X-Os-Like`): a name shared by millions of hosts, which is what the map's
-//! mark needs. The exact version (`X-Os-Version`) goes only while the host
-//! shares system info (`CONNLOG_EXPOSE_SYSTEM_INFO`), as its hostname does:
-//! a patch level says which hosts are behind.
+//! The distribution, its family and its exact version go on every heartbeat
+//! (`X-Os-Id`, `X-Os-Like`, `X-Os-Version`), and for a distribution read from
+//! its own files the version of the one under it (`X-Os-Base-Version`: the
+//! Debian under Proxmox VE, the FreeBSD under OPNsense). A version is shared
+//! by thousands of hosts and names none, so it no longer waits for the
+//! system-info opt-in that the hostname does (owner, 2026-12-10, reversing
+//! 2026-10-30).
 
 use std::collections::HashMap;
 use std::fs;
@@ -21,6 +23,7 @@ use std::path::{Path, PathBuf};
 pub const OS_ID_HEADER: &str = "X-Os-Id";
 pub const OS_LIKE_HEADER: &str = "X-Os-Like";
 pub const OS_VERSION_HEADER: &str = "X-Os-Version";
+pub const OS_BASE_VERSION_HEADER: &str = "X-Os-Base-Version";
 
 /// The longest id, family member or version that goes on the wire.
 const MAX_LEN: usize = 32;
@@ -35,6 +38,11 @@ pub struct OsRelease {
     pub like: Option<String>,
     /// As exact as the host says: `22.04.3`, `12.7`, `14.1-RELEASE-p5`.
     pub version: Option<String>,
+    /// The version of what it is built on, the first of `like`, where the
+    /// distribution was told by its own files: Proxmox VE's Debian `12.7`,
+    /// OPNsense's FreeBSD `14.1-RELEASE-p5`. `None` for everything os-release
+    /// names, whose `like` is a family, not the system under it.
+    pub base_version: Option<String>,
 }
 
 fn token(value: &str) -> bool {
@@ -100,6 +108,7 @@ fn opnsense(root: &Path) -> Option<OsRelease> {
         id: "opnsense".into(),
         like: Some("freebsd".into()),
         version: core["product_version"].as_str().and_then(sanitize_version),
+        base_version: freebsd_version(root),
     })
 }
 
@@ -117,6 +126,7 @@ fn pfsense(root: &Path) -> Option<OsRelease> {
         id: "pfsense".into(),
         like: Some("freebsd".into()),
         version,
+        base_version: freebsd_version(root),
     })
 }
 
@@ -132,23 +142,60 @@ fn proxmox(root: &Path) -> Option<OsRelease> {
         id: "proxmox-ve".into(),
         like: Some("debian".into()),
         version,
+        base_version: os_release(root)
+            .filter(|base| base.id == "debian")
+            .and_then(|base| base.version),
     })
 }
 
-/// Synology DSM says itself in `/etc.defaults/VERSION` (`productversion`,
-/// `7.2.2`); it has no os-release the console could name it by, so it showed
-/// as plain Linux (seen on a real NAS, 2026-12-10).
+/// Synology DSM says itself in `/etc.defaults/VERSION`; it has no os-release
+/// the console could name it by, so it showed as plain Linux (seen on a real
+/// NAS, 2026-12-10). Its version as DSM's own About page writes it, "DSM
+/// 7.2.2-72806 Update 3", goes as `7.2.2-72806-3`: `productversion`,
+/// `buildnumber`, and `smallfixnumber` when there is an update. The console
+/// writes the last part back as "Update 3".
 fn synology(root: &Path) -> Option<OsRelease> {
     let text = read(root, "etc.defaults/VERSION")?;
     let fields = fields(&text);
-    let version = fields
-        .get("productversion")
-        .and_then(|version| sanitize_version(version));
+    let field = |key: &str| {
+        fields
+            .get(key)
+            .map(|value| value.trim())
+            .filter(|value| !value.is_empty())
+    };
+    let version = field("productversion").and_then(|product| {
+        let mut version = product.to_string();
+        if let Some(build) = field("buildnumber") {
+            version = format!("{version}-{build}");
+            if let Some(fix) = field("smallfixnumber").filter(|fix| *fix != "0") {
+                version = format!("{version}-{fix}");
+            }
+        }
+        sanitize_version(&version)
+    });
     Some(OsRelease {
         id: "dsm".into(),
         like: None,
         version,
+        base_version: None,
     })
+}
+
+/// The FreeBSD under a firewall distribution, as `freebsd-version -u` says it
+/// (`14.1-RELEASE-p5`): the script carries it as `USERLAND_VERSION`. Else
+/// FreeBSD's os-release, where the distribution kept it.
+fn freebsd_version(root: &Path) -> Option<String> {
+    read(root, "bin/freebsd-version")
+        .and_then(|script| {
+            fields(&script)
+                .get("USERLAND_VERSION")
+                .and_then(|version| sanitize_version(version))
+        })
+        .or_else(|| {
+            os_release(root)
+                .filter(|base| base.id == "freebsd")
+                .and_then(|base| base.version)
+        })
 }
 
 /// A package's `Version:` in dpkg's status file.
@@ -200,7 +247,12 @@ fn os_release(root: &Path) -> Option<OsRelease> {
         fields.get("VERSION").map(String::as_str),
     )
     .and_then(|version| sanitize_version(&version));
-    Some(OsRelease { id, like, version })
+    Some(OsRelease {
+        id,
+        like,
+        version,
+        base_version: None,
+    })
 }
 
 /// The most exact version the host says: Debian's point release from
@@ -279,6 +331,7 @@ mod tests {
                 id: "ubuntu".into(),
                 like: Some("debian".into()),
                 version: Some("22.04.3".into()),
+                base_version: None,
             })
         );
     }
@@ -331,6 +384,7 @@ mod tests {
         .unwrap();
         assert_eq!(opnsense.id, "opnsense");
         assert_eq!(opnsense.version.as_deref(), Some("24.7.5_3"));
+        assert_eq!(opnsense.base_version.as_deref(), Some("14.1"));
 
         let pfsense = os(&[
             freebsd,
@@ -345,10 +399,27 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_freebsd_under_a_firewall_from_freebsd_version() {
+        let opnsense = os(&[
+            (
+                "usr/local/opnsense/version/core",
+                r#"{"product_version":"24.7.5_3"}"#,
+            ),
+            (
+                "bin/freebsd-version",
+                "#!/bin/sh\nset -e\nUSERLAND_VERSION=\"14.1-RELEASE-p5\"\n: ${ROOT:=}\n",
+            ),
+            ("etc/os-release", "ID=freebsd\nVERSION_ID=14.1\n"),
+        ])
+        .unwrap();
+        assert_eq!(opnsense.base_version.as_deref(), Some("14.1-RELEASE-p5"));
+    }
+
+    #[test]
     fn tells_synology_dsm_by_its_version_file() {
         let dsm = os(&[(
             "etc.defaults/VERSION",
-            "majorversion=\"7\"\nminorversion=\"2\"\nproductversion=\"7.2.2\"\nbuildnumber=\"72806\"\n",
+            "majorversion=\"7\"\nminorversion=\"2\"\nproductversion=\"7.2.2\"\nbuildnumber=\"72806\"\nsmallfixnumber=\"3\"\n",
         )])
         .unwrap();
         assert_eq!(
@@ -356,15 +427,23 @@ mod tests {
             OsRelease {
                 id: "dsm".into(),
                 like: None,
-                version: Some("7.2.2".into()),
+                version: Some("7.2.2-72806-3".into()),
+                base_version: None,
             }
         );
+        let no_update = os(&[(
+            "etc.defaults/VERSION",
+            "productversion=\"6.2.4\"\nbuildnumber=\"25556\"\nsmallfixnumber=\"0\"\n",
+        )])
+        .unwrap();
+        assert_eq!(no_update.version.as_deref(), Some("6.2.4-25556"));
     }
 
     #[test]
     fn tells_proxmox_ve_from_the_debian_under_it() {
         let pve = os(&[
             ("etc/os-release", "ID=debian\nVERSION_ID=\"12\"\n"),
+            ("etc/debian_version", "12.7\n"),
             ("usr/bin/pveversion", "#!/usr/bin/perl\n"),
             (
                 "var/lib/dpkg/status",
@@ -378,6 +457,7 @@ mod tests {
                 id: "proxmox-ve".into(),
                 like: Some("debian".into()),
                 version: Some("8.2.4".into()),
+                base_version: Some("12.7".into()),
             }
         );
     }

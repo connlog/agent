@@ -21,7 +21,9 @@ use crate::features::quick_actions::{
 };
 use crate::features::remote_reboot::{RebootReport, REBOOT_MESSAGE_HEADER, REBOOT_STATE_HEADER};
 use crate::heartbeat::{AgentConfig, HeartbeatPayload, HeartbeatResponse};
-use crate::platform::os_release::{OsRelease, OS_ID_HEADER, OS_LIKE_HEADER, OS_VERSION_HEADER};
+use crate::platform::os_release::{
+    OsRelease, OS_BASE_VERSION_HEADER, OS_ID_HEADER, OS_LIKE_HEADER, OS_VERSION_HEADER,
+};
 
 /// Header carrying the agent-generated heartbeat correlation id. Authentication
 /// is bearer-token only (no HMAC over headers/body — see
@@ -177,7 +179,6 @@ pub(crate) fn transient_retry_delay(attempt: u32) -> Duration {
 /// What the host runs, read again at most hourly: an upgrade without a
 /// restart still shows.
 struct OsReporting {
-    share_version: bool,
     read: Mutex<Option<(Instant, Option<OsRelease>)>>,
 }
 
@@ -427,12 +428,10 @@ impl ApiClient {
 
     /// How this agent is installed and updated, said on every heartbeat
     /// (`X-Packaging`), so the console offers a new image, not an update.
-    /// Send what the host runs on every heartbeat: its distribution and
-    /// family always, its exact version only when `share_version`, the
-    /// host's system-info opt-in (`CONNLOG_EXPOSE_SYSTEM_INFO`).
-    pub fn report_os(&mut self, share_version: bool) {
+    /// Send what the host runs on every heartbeat: its distribution, family
+    /// and exact version, and the version of the system under it.
+    pub fn report_os(&mut self) {
         self.os = Some(OsReporting {
-            share_version,
             read: Mutex::new(None),
         });
     }
@@ -749,13 +748,14 @@ impl ApiClient {
                 {
                     headers.insert(OS_LIKE_HEADER, like);
                 }
-                if os.share_version {
-                    if let Some(version) = release
-                        .version
-                        .as_deref()
-                        .and_then(|v| HeaderValue::from_str(v).ok())
+                for (header, value) in [
+                    (OS_VERSION_HEADER, &release.version),
+                    (OS_BASE_VERSION_HEADER, &release.base_version),
+                ] {
+                    if let Some(value) =
+                        value.as_deref().and_then(|v| HeaderValue::from_str(v).ok())
                     {
-                        headers.insert(OS_VERSION_HEADER, version);
+                        headers.insert(header, value);
                     }
                 }
             }
@@ -2266,6 +2266,10 @@ mod shared_fixtures {
             ),
             (
                 super::OS_VERSION_HEADER,
+                Sent::Parsed(crate::platform::os_release::sanitize_version),
+            ),
+            (
+                super::OS_BASE_VERSION_HEADER,
                 Sent::Parsed(crate::platform::os_release::sanitize_version),
             ),
         ];

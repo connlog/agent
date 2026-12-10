@@ -167,7 +167,8 @@ send_heartbeat()
                 X-Found: proxmox=on|off (daemon only, not from the Docker image)
                                  (daemon only; on/off values, never the file)
                 X-Os-Id, X-Os-Like (the distribution; daemon only, 1.23+)
-                X-Os-Version (only with CONNLOG_EXPOSE_SYSTEM_INFO)
+                X-Os-Version, X-Os-Base-Version (1.39+; the Debian or
+                                 FreeBSD under Proxmox VE or a firewall)
                 X-Network-Map: enabled | disabled (daemon only)
                 X-Reboot-State, X-Reboot-Message (only while a report is queued)
                 X-System-Ids (hashes of the firmware UUID and serial; only on the
@@ -868,7 +869,7 @@ Binary frame (v1), 32 bytes, little-endian:
 | 30     | 2    | load_max × 100 (u16 LE)    |
 
 Identity metadata travels in HTTP headers (`X-Agent-Version`, `X-Hostname`,
-`X-OS`, `X-Arch`, `X-Os-Id`, `X-Os-Like`, `X-Os-Version`, `X-Machine-Id`,
+`X-OS`, `X-Arch`, `X-Os-Id`, `X-Os-Like`, `X-Os-Version`, `X-Os-Base-Version`, `X-Machine-Id`,
 `X-Cpu-Core-Count`, etc.). There is no JSON
 fallback. Every optional header's accepted values are in
 `packages/agent-protocol/fixtures/heartbeat-headers.json`, which the agent

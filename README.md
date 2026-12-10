@@ -620,8 +620,9 @@ heartbeat (`X-Network-Map: disabled`).
 | `load_1m`         | 1-minute load average               |
 | `hostname`        | System hostname, only with the opt-in (`CONNLOG_EXPOSE_SYSTEM_INFO=true`) |
 | `os`              | Operating system                    |
-| `os_id`, `os_like` | Its distribution and what that derives from, as os-release says (`ubuntu`, `debian`; `pfsense`, `opnsense` and `proxmox-ve` read from their own files) (headers) |
-| `os_version`      | Its exact version (`22.04.3`), only with the opt-in (`CONNLOG_EXPOSE_SYSTEM_INFO=true`) (header) |
+| `os_id`, `os_like` | Its distribution and what that derives from, as os-release says (`ubuntu`, `debian`; `pfsense`, `opnsense`, `proxmox-ve` and `dsm` read from their own files) (headers) |
+| `os_version`      | Its exact version (`22.04.3`; DSM's `7.2.2-72806-3`) (header, 1.39+ always; before, only with the opt-in) |
+| `os_base_version` | The version of the system under a distribution read from its own files: Proxmox VE's Debian `12.7`, OPNsense's FreeBSD `14.1-RELEASE-p5` (header, 1.39+) |
 | `arch`            | CPU architecture                    |
 | `uptime_seconds`  | System uptime                       |
 | `machine_id`      | SHA-256 hash of `/etc/machine-id` (header), never the raw value |
