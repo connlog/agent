@@ -29,7 +29,8 @@ COPY --chown=10001:10001 rootfs/ /
 
 # Settings are environment variables, the same names agent.conf holds on a
 # systemd install (CONNLOG_TOKEN, CONNLOG_DISCOVERY, CONNLOG_CHECKS,
-# CONNLOG_COLLECTOR, ...). These three say where the agent runs.
+# CONNLOG_COLLECTOR, ...). These three say where the agent runs. No setting
+# makes it a collector: adding an integration in the container does.
 ENV CONNLOG_PACKAGING=docker \
     CONNLOG_HOST_ROOT=/host \
     CONNLOG_STATE_DIR=/var/lib/connlog

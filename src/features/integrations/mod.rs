@@ -1,12 +1,13 @@
 //! Integrations (apps/web/src/features/topology/README.md, Phase 10, Tier 1): a host made a
-//! collector (`CONNLOG_COLLECTOR=true`, root's choice) reads the customer's
-//! own equipment and reports it to ConnLog: Proxmox VE (T10.1), OPNsense
+//! collector reads the customer's own equipment and reports it to ConnLog: Proxmox VE (T10.1), OPNsense
 //! (T10.2), switches and routers over SNMP (T10.3), and servers'
 //! management controllers over Redfish (roadmap O.1).
 //!
 //! Each integration is a file in `/etc/connlog/integrations.d/`, written by
 //! `connlog-agent integration add` as root, owned `root:connlog-agent`, mode
-//! 0640: root and the service account read it, no other user (T10.0). Its
+//! 0640: root and the service account read it, no other user (T10.0).
+//! Adding one is what makes the host a collector ([`CollectorSetting`]): no
+//! install, container or package is made a collector ahead of time. Its
 //! secret never leaves the host: a report names each integration, its kind,
 //! and on failure one word from a fixed list, never an error's text.
 //!
@@ -47,6 +48,45 @@ pub const DIR: &str = "/etc/connlog/integrations.d";
 /// The FreeBSD package keeps its files under /usr/local (T13.5d).
 #[cfg(target_os = "freebsd")]
 pub const DIR: &str = crate::install::freebsd::INTEGRATIONS_DIR;
+/// Whether this host is a collector, from `CONNLOG_COLLECTOR`.
+///
+/// Unset, it is one while an integration is set up in [`DIR`], looked at on
+/// every heartbeat, so the first `integration add` turns it on and removing
+/// the last turns it off, with no restart and nothing to set first (1.40.0).
+/// Before, only an explicit `true` did, and a container or the FreeBSD
+/// package had to be started with it, so the console handed out a separate
+/// install per device that would later carry an integration (owner,
+/// 2026-12-11: installers are per platform, an integration decides what a
+/// host reads). Root's explicit `true` or `false` still wins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollectorSetting {
+    /// `CONNLOG_COLLECTOR=true`: a collector, with or without integrations.
+    On,
+    /// `CONNLOG_COLLECTOR=false`: never reads one, even when set up here.
+    Off,
+    /// Unset: a collector while an integration is set up here.
+    WhileSetUp,
+}
+
+impl CollectorSetting {
+    pub fn from_conf(value: Option<bool>) -> Self {
+        match value {
+            Some(true) => Self::On,
+            Some(false) => Self::Off,
+            None => Self::WhileSetUp,
+        }
+    }
+
+    /// Whether the host is a collector now, reading `dir` for an unset one.
+    pub fn is_collector(self, dir: &Path) -> bool {
+        match self {
+            Self::On => true,
+            Self::Off => false,
+            Self::WhileSetUp => !load_all(dir).is_empty(),
+        }
+    }
+}
+
 /// `INTEGRATION_MAX` in the protocol.
 pub const MAX: usize = 16;
 pub const PATH: &str = "/api/agents/integrations";
@@ -577,9 +617,17 @@ pub struct Integrations {
 }
 
 impl Integrations {
-    pub fn start(enabled: bool, base_url: String, token: String, stop: Arc<AtomicBool>) -> Self {
+    /// The thread runs unless root said `CONNLOG_COLLECTOR=false`; it reads
+    /// only while the platform takes reports, which it does only while the
+    /// heartbeat says this host is a collector.
+    pub fn start(
+        setting: CollectorSetting,
+        base_url: String,
+        token: String,
+        stop: Arc<AtomicBool>,
+    ) -> Self {
         let names = Arc::new(AtomicBool::new(false));
-        if !enabled {
+        if setting == CollectorSetting::Off {
             return Self {
                 granted: None,
                 names,
@@ -623,7 +671,11 @@ impl Integrations {
             });
         match started {
             Ok(_) => {
-                log::info!("This host is a collector (CONNLOG_COLLECTOR=true)");
+                if setting == CollectorSetting::On {
+                    log::info!("This host is a collector (CONNLOG_COLLECTOR=true)");
+                } else {
+                    log::info!("Integrations set up in {DIR} are read once one is there");
+                }
                 Self {
                     granted: Some(granted),
                     names,
@@ -878,6 +930,28 @@ mod tests {
         let names: Vec<String> = load_all(&dir).into_iter().map(|i| i.name).collect();
         assert_eq!(names, ["a", "b"]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unset_collector_turns_on_with_the_first_integration_and_off_with_the_last() {
+        let dir = std::env::temp_dir().join(format!("connlog-collector-{}", std::process::id()));
+        let unset = CollectorSetting::from_conf(None);
+        assert_eq!(unset, CollectorSetting::WhileSetUp);
+        // No directory at all, as on a host that never had one.
+        assert!(!unset.is_collector(&dir));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("broken.conf"), "kind=unifi\n").unwrap();
+        assert!(
+            !unset.is_collector(&dir),
+            "a file that does not read is no integration"
+        );
+        std::fs::write(dir.join("pve.conf"), FILE).unwrap();
+        assert!(unset.is_collector(&dir));
+        // Root's word wins either way.
+        assert!(!CollectorSetting::from_conf(Some(false)).is_collector(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!unset.is_collector(&dir));
+        assert!(CollectorSetting::from_conf(Some(true)).is_collector(&dir));
     }
 
     #[test]

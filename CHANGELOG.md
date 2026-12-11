@@ -6,6 +6,21 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.40.0] — 2026-12-11
+
+### Changed
+
+- **Adding an integration makes the host a collector.** With
+  `CONNLOG_COLLECTOR` unset, the agent is a collector while an integration is
+  set up in `integrations.d`, weighed on every heartbeat (`X-Collector`): the
+  first `integration add` turns it on and removing the last turns it off,
+  with no restart. A container or the FreeBSD package no longer has to be
+  started with `CONNLOG_COLLECTOR=true` before an integration is added there,
+  so the console hands out one install per platform, none per device (owner,
+  2026-12-11). `true` and `false` still override it; on a systemd host
+  `integration add` lifts a `false`, as before, and elsewhere it says what to
+  change.
+
 ## [1.39.0] — 2026-12-10
 
 ### Changed

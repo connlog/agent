@@ -10,13 +10,14 @@ use anyhow::{bail, Context, Result};
 
 use super::{
     https, load_all, opnsense, parse_snmp_url, pinning, proxmox, proxmox_local, read_one, redfish,
-    snmp, switch, synology, valid_name, valid_url, Access, Integration, Kind, State, DIR,
+    snmp, switch, synology, valid_name, valid_url, Access, CollectorSetting, Integration, Kind,
+    State, DIR,
 };
 use crate::config::IntegrationCommand;
 
-/// `collector`: whether this agent already runs as a collector
-/// (CONNLOG_COLLECTOR), said only where it cannot be turned on from here.
-pub fn run(command: IntegrationCommand, collector: bool) -> Result<()> {
+/// `collector`: root's CONNLOG_COLLECTOR, which only stands in the way of a
+/// new integration when it is `false`.
+pub fn run(command: IntegrationCommand, collector: CollectorSetting) -> Result<()> {
     // In the Docker image the agent's own unprivileged user owns the
     // integrations' volume, and `docker compose exec` runs as that user:
     // whoever can exec into the container already holds the host's Docker.
@@ -172,7 +173,7 @@ fn snmp_access(
 
 /// On a Proxmox VE node: the user and token made here, the node's own
 /// certificate pinned, then tested and saved as any other.
-fn add_local(name: String, dry_run: bool, collector: bool) -> Result<()> {
+fn add_local(name: String, dry_run: bool, collector: CollectorSetting) -> Result<()> {
     let pveum = proxmox_local::Installed::find()
         .context("Proxmox VE is not on this host: pveum was not found. From another host, pass --url and --token-id")?;
     let node = proxmox_local::node_name()?;
@@ -217,7 +218,7 @@ fn add_local(name: String, dry_run: bool, collector: bool) -> Result<()> {
     saved
 }
 
-fn add(integration: Integration, collector: bool) -> Result<()> {
+fn add(integration: Integration, collector: CollectorSetting) -> Result<()> {
     let (name, kind) = (integration.name.as_str(), integration.kind);
     // Kept only once it reads: a typo is found here, not in the console.
     // No device names: whether the workspace takes them is the platform's.
@@ -230,29 +231,39 @@ fn add(integration: Integration, collector: bool) -> Result<()> {
         println!("{name}: {line}");
     }
     warn_rights(&integration);
-    match crate::platform::Packaging::current() {
+    let packaging = crate::platform::Packaging::current();
+    println!(
+        "Saved to {DIR}/{name}.conf ({}).",
+        match packaging {
+            crate::platform::Packaging::Docker => "the agent's user only",
+            crate::platform::Packaging::Freebsd => "root and the agent's user only",
+            crate::platform::Packaging::Systemd => "root and the agent's service account only",
+        }
+    );
+    // The file is what makes the host a collector (`CollectorSetting`): the
+    // running agent says so on its next heartbeat and reads it within five
+    // minutes. Only root's explicit `false` stands in the way.
+    if collector != CollectorSetting::Off {
+        println!("The agent reads it within five minutes.");
+        return Ok(());
+    }
+    match packaging {
+        // The container's environment is its settings: nothing to write.
         crate::platform::Packaging::Docker => {
-            // The container's environment is its settings: nothing to write.
-            println!("Saved to {DIR}/{name}.conf (the agent's user only).");
-            if !collector {
-                println!("Set CONNLOG_COLLECTOR=true in the container's environment to read it.");
-            }
-            return Ok(());
+            println!("This container has CONNLOG_COLLECTOR=false: take it out of the container's environment to read it.");
+            Ok(())
         }
         crate::platform::Packaging::Freebsd => {
-            println!("Saved to {DIR}/{name}.conf (root and the agent's user only).");
-            if !collector {
-                println!(
-                    "Set CONNLOG_COLLECTOR=true in {} and run `service connlog_agent restart` to read it.",
-                    crate::install::freebsd::CONF
-                );
-            }
-            return Ok(());
+            println!(
+                "This host has CONNLOG_COLLECTOR=false: take it out of {} and run `service connlog_agent restart` to read it.",
+                crate::install::freebsd::CONF
+            );
+            Ok(())
         }
-        crate::platform::Packaging::Systemd => {}
+        // Root added it here, on a host they had turned off: that is
+        // asking for it to be read, as `integration add` always did.
+        crate::platform::Packaging::Systemd => crate::install::set_collector(true),
     }
-    println!("Saved to {DIR}/{name}.conf (root and the agent's service account only).");
-    crate::install::set_collector(true)
 }
 
 /// Proxmox's token id is `user@realm!tokenname`; OPNsense's key is one word.

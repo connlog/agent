@@ -11,14 +11,14 @@ Single static binary. One-command install. No runtime dependencies.
 ## Install
 
 ```bash
-curl -fsSL https://connlog.com/install.sh | sudo CONNLOG_TOKEN=<TOKEN> sh -s -- --install
+curl -fsSL https://get.connlog.com | sudo CONNLOG_TOKEN=<TOKEN> sh -s -- --install
 ```
 
 This detects your architecture, downloads the latest release from GitHub, checks its SHA-256 and verifies its Ed25519 signature against the ConnLog release key pinned in the script, installs the binary root-owned to `/usr/local/bin/connlog-agent`, stores your token in `/etc/connlog/agent.conf`, and starts a systemd service. The agent begins reporting immediately. Every check fails closed: nothing is installed if a download, checksum or signature does not verify.
 
 The token goes in the environment rather than on the command line, so it never shows up in `ps` or `/proc/<pid>/cmdline` for other users on the host. `--token <TOKEN>` still works for older scripts. To review the script first, download it and run it with `sh install.sh`; `--version vX.Y.Z` installs a specific release.
 
-The installer itself lives in the platform repository (`connlog-platform/public/install.sh`) and is served at `https://connlog.com/install.sh`.
+The installer itself lives in the platform repository (`connlog-platform/public/install.sh`) and is served at `https://get.connlog.com` (and `https://connlog.com/install.sh`).
 
 Get your token from the [ConnLog dashboard](https://connlog.com) under **Servers → Add server**.
 
@@ -35,7 +35,7 @@ Each raw binary ships with a `.sha256` checksum and a `.sig` (Ed25519 over the S
 
 ```bash
 # 1. Download and verify the binary only
-curl -fsSL https://connlog.com/install.sh | sudo sh
+curl -fsSL https://get.connlog.com | sudo sh
 
 # 2. Install as systemd service
 sudo CONNLOG_TOKEN=<TOKEN> connlog-agent install
@@ -78,7 +78,7 @@ readable by the agent's user only.
 On a firewall (amd64), as root in its shell:
 
 ```sh
-fetch -o - https://connlog.com/install.sh | CONNLOG_TOKEN=<TOKEN> sh -s -- --install --map-network
+fetch -o - https://get.connlog.com | CONNLOG_TOKEN=<TOKEN> sh -s -- --install --map-network
 ```
 
 The installer verifies the signed package (`connlog-agent-vX.Y.Z-freebsd-x86_64.pkg`, SHA-256 and
@@ -106,7 +106,7 @@ On Linux, install through the proxy (curl reads `HTTPS_PROXY`; `sudo` drops it u
 again), then tell the service where the proxy is and restart it:
 
 ```bash
-curl -x http://proxy.lan:3128 -fsSL https://connlog.com/install.sh \
+curl -x http://proxy.lan:3128 -fsSL https://get.connlog.com \
   | sudo HTTPS_PROXY=http://proxy.lan:3128 CONNLOG_TOKEN=<TOKEN> sh -s -- --install
 echo 'HTTPS_PROXY="http://proxy.lan:3128"' | sudo tee -a /etc/connlog/agent.conf
 sudo systemctl restart connlog-agent
@@ -116,7 +116,7 @@ On FreeBSD and OPNsense, `fetch(1)` reads `HTTP_PROXY` for both schemes; the age
 `HTTPS_PROXY` from `/usr/local/etc/connlog/agent.conf` (no quotes there):
 
 ```sh
-HTTP_PROXY=http://proxy.lan:3128 fetch -o - https://connlog.com/install.sh \
+HTTP_PROXY=http://proxy.lan:3128 fetch -o - https://get.connlog.com \
   | HTTP_PROXY=http://proxy.lan:3128 HTTPS_PROXY=http://proxy.lan:3128 CONNLOG_TOKEN=<TOKEN> sh -s -- --install
 echo 'HTTPS_PROXY=http://proxy.lan:3128' >> /usr/local/etc/connlog/agent.conf
 service connlog_agent restart
@@ -158,7 +158,7 @@ Things to know:
 | `CONNLOG_HOLD_UPDATES`            | `true` to hold this agent on its version: it installs no release by itself, security fixes included, until root runs `sudo connlog-agent update`. Unset or `false` (the default) and it installs each signed release the platform offers. Prefer `sudo connlog-agent config set hold-updates=on` |
 | `CONNLOG_MONITOR_ONLY`            | `true` to make this host monitor only: the agent reports and updates itself and refuses everything the dashboard could ask of the host: reboot, removal, local dashboard actions, discovery and checks, whatever the other lines say (see [Monitor only](#monitor-only)). Unset or `false` (the default) and each of those follows its own setting. Prefer `sudo connlog-agent config set monitor-only=on`, or `install --monitor-only`. The root-side hook checks the same root-only file, so neither the platform nor the running agent can lift it. |
 | `CONNLOG_CHECKS`                  | `true` to run the checks ConnLog assigns, for devices without an agent: ping (3 echoes), TCP connect, HTTP(S) (status, time to the first byte, the certificate's days left; never a byte of the body) and DNS (answers from a given resolver). At most 16 at a time, 10 s each, each target at most once a minute; a private target only at the `passive` discovery level. Off by default. Prefer `sudo connlog-agent config enable-checks`, or `install --enable-checks`. |
-| `CONNLOG_COLLECTOR`               | `true` to make this host a collector: it reads the integrations in `/etc/connlog/integrations.d` (Proxmox VE: nodes, bridges, guests, their interfaces' MAC addresses, bridges and VLAN tags, what each node and guest uses, each storage's use, each node's ZFS pools, which guests no backup job covers, the backup runs that failed in the last week and each guest's newest backup; OPNsense: interfaces, VLANs, gateways and their state, DHCP leases, with hostnames only while the workspace collects device names; switches and routers over SNMP v2c or v3: interfaces, VLANs, LLDP neighbours, the bridge table) every five minutes while ConnLog asks, and reports them. A switch's interface counters are read every minute and sent as series (state, traffic, errors, discards and utilisation for at most 64 interfaces, rates worked out on the host). Credentials stay on the host, readable by root and the service account only; a report never carries one. Off by default. `sudo connlog-agent integration add` turns it on; `config enable-collector` / `disable-collector` too. |
+| `CONNLOG_COLLECTOR`               | Unset (the default), the host is a collector while an integration is set up in `/etc/connlog/integrations.d`, from the first `integration add`, with no restart and nothing set at install; `true` or `false` overrides it. A collector reads the integrations in `/etc/connlog/integrations.d` (Proxmox VE: nodes, bridges, guests, their interfaces' MAC addresses, bridges and VLAN tags, what each node and guest uses, each storage's use, each node's ZFS pools, which guests no backup job covers, the backup runs that failed in the last week and each guest's newest backup; OPNsense: interfaces, VLANs, gateways and their state, DHCP leases, with hostnames only while the workspace collects device names; switches and routers over SNMP v2c or v3: interfaces, VLANs, LLDP neighbours, the bridge table) every five minutes while ConnLog asks, and reports them. A switch's interface counters are read every minute and sent as series (state, traffic, errors, discards and utilisation for at most 64 interfaces, rates worked out on the host). Credentials stay on the host, readable by root and the service account only; a report never carries one. `config enable-collector` / `disable-collector` set the override. |
 | `CONNLOG_WATCH_UNITS`             | A comma list of at most 8 systemd units to watch (`nginx` means `nginx.service`): every minute, whether each is running and how many times systemd restarted it go up with the series, and one not running opens an incident. Unset watches none. Prefer `sudo connlog-agent config set watch-units=nginx,postgresql`. |
 | `CONNLOG_DOCKER`                  | `true` reads this host's Docker containers from `/var/run/docker.sock`, `GET` only: how many run, restart, are paused or stopped, and for up to 16 by name whether each runs, its restarts, CPU and memory. Off unless `true`. The agent's user needs the `docker` group, and that group can control every container, which makes it root on the host: add it yourself with `sudo usermod -aG docker connlog-agent`, then `sudo connlog-agent config set docker=on`, which restarts the agent. In the container image, mount the socket and add the socket's group with `group_add`. |
 | `CONNLOG_DISCOVERY`               | How much this host may find out about its network: `off` (the default), `peers` (the network map, below), `passive` (peers, the VLAN id of each address on a VLAN interface, the neighbour table's private entries: address, MAC and state, at most 1,024; read with netlink dumps without privilege; and a trace of at most 16 hops towards the gateway and ConnLog every 6 hours, over the unprivileged ping socket where `net.ipv4.ping_group_range` allows it; never an interface's or a device's name). When ConnLog asks for them, the host's established connections are sent too (peer, port, direction; never the process or a byte count): at `peers` only with the other opted-in hosts on its site, at `passive` with any private address or `active` (passive, and sweeps of the host's own IPv4 subnets the console lists: a /22 at most, 64 addresses a second, an echo and handshakes to at most 8 well-known ports per address, one mDNS question and one SSDP search; never an mDNS name or a UUID). The host runs at the lower of this and what the console allows. A ceiling: ConnLog's console chooses at or below it per host and can never raise it. Set with `sudo connlog-agent config set-discovery <level>` or `install --discovery <level>`; `install --map-network` and `config map-network` set `active` (the installer asks "Map this network from here?" in a terminal). When unset, `CONNLOG_NETWORK_MAP=true` reads as `peers`. A value that is not a level is refused by `install` and `config`; the running agent warns and ignores it. |
@@ -255,7 +255,7 @@ sudo connlog-agent config enable-checks
 sudo connlog-agent config disable-checks
 
 # Read a Proxmox VE cluster as a collector: the token's secret is asked for,
-# the node's certificate shown and pinned, and the host made a collector
+# the node's certificate shown and pinned; the host reads it from then on
 sudo connlog-agent integration add pve --url https://pve.lan:8006 --token-id 'connlog@pve!collector'
 sudo connlog-agent integration list
 sudo connlog-agent integration test pve

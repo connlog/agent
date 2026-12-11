@@ -449,7 +449,7 @@ fn main() -> Result<()> {
             }
             AgentCommand::Action { command } => return run_action_command(command),
             AgentCommand::Integration { command } => {
-                return features::integrations::cli::run(command, config.collector_enabled());
+                return features::integrations::cli::run(command, config.collector_setting());
             }
             AgentCommand::Diagnostics { command } => match command {
                 DiagnosticCommand::CheckConfig => {
@@ -607,7 +607,7 @@ fn main() -> Result<()> {
         host_settings,
         network_map,
         config.checks_enabled(),
-        config.collector_enabled(),
+        config.collector_setting(),
         bmc_config,
         host_sources,
         stop,
@@ -626,7 +626,7 @@ fn run_agent_with_shutdown_inner(
     host_settings: http::HostSettings,
     network_map: features::network_map::NetworkMapSettings,
     checks_enabled: bool,
-    collector_enabled: bool,
+    collector: features::integrations::CollectorSetting,
     bmc_config: Option<features::bmc::BmcConfig>,
     host_sources: features::series::HostSources,
     stop: Arc<AtomicBool>,
@@ -686,10 +686,10 @@ fn run_agent_with_shutdown_inner(
         Arc::clone(&stop),
     );
 
-    // Integrations (Phase 10): inert unless CONNLOG_COLLECTOR=true; their
-    // own thread and HTTP client too.
+    // Integrations (Phase 10): read once one is set up here, unless root set
+    // CONNLOG_COLLECTOR=false; their own thread and HTTP client too.
     let integrations = features::integrations::Integrations::start(
-        collector_enabled,
+        collector,
         endpoint.clone(),
         token.clone(),
         Arc::clone(&stop),
@@ -717,7 +717,7 @@ fn run_agent_with_shutdown_inner(
     client.set_host_settings(host_settings);
     client.set_discovery(network_map.discovery);
     client.set_checks_enabled(checks_enabled);
-    client.set_collector_enabled(collector_enabled);
+    client.set_collector(collector);
     let packaging = platform::Packaging::current();
     client.set_packaging(packaging);
     // A container sees its own filesystem, not the host's: it says nothing.

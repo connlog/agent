@@ -228,8 +228,9 @@ pub struct Config {
     pub enable_checks: bool,
 
     /// Whether this host is a collector (CONNLOG_COLLECTOR): it reads the
-    /// integrations in /etc/connlog/integrations.d and reports them. Off
-    /// unless set to true.
+    /// integrations in /etc/connlog/integrations.d and reports them. Unset,
+    /// it is one while an integration is set up there; true or false is
+    /// root's override.
     #[arg(
         long = "collector",
         env = "CONNLOG_COLLECTOR",
@@ -637,13 +638,13 @@ pub enum LocalConfigCommand {
     /// Stop running checks (the default)
     DisableChecks,
 
-    /// Make this host a collector, reading the integrations set up on it
+    /// Make this host a collector, even before an integration is set up on it
     #[command(
-        long_about = "Set CONNLOG_COLLECTOR=true in /etc/connlog/agent.conf and restart the agent service.\n\nThe agent then reads the integrations in /etc/connlog/integrations.d (see `connlog-agent integration`) every five minutes while ConnLog asks for them, and reports what they read: for Proxmox VE, its nodes, bridges, guests, their interfaces' MAC addresses, bridges and VLAN tags. Credentials stay on this host; a report never carries one. Off by default. `integration add` turns it on too.\n\nExample:\n  sudo connlog-agent config enable-collector"
+        long_about = "Set CONNLOG_COLLECTOR=true in /etc/connlog/agent.conf and restart the agent service.\n\nThe agent reads the integrations in /etc/connlog/integrations.d (see `connlog-agent integration`) every five minutes while ConnLog asks for them, and reports what they read: for Proxmox VE, its nodes, bridges, guests, their interfaces' MAC addresses, bridges and VLAN tags. Credentials stay on this host; a report never carries one. Without this setting the host is a collector while an integration is set up on it, so this is rarely needed: `integration add` is enough.\n\nExample:\n  sudo connlog-agent config enable-collector"
     )]
     EnableCollector,
 
-    /// Stop reading integrations (the default)
+    /// Never read integrations, even those set up on this host
     DisableCollector,
 
     /// Set how much this host may find out about its network
@@ -693,7 +694,7 @@ pub enum LocalConfigCommand {
 pub enum IntegrationCommand {
     /// Add a Proxmox VE, OPNsense, SNMP, Redfish or Synology integration (or replace one of the same name)
     #[command(
-        long_about = "Add an integration, test it, and make this host a collector.\n\nProxmox VE, on the node itself (--local): makes a read-only user (connlog@pve, role PVEAuditor on /) and an API token for this node with pveum, pins the node's own certificate and reads it at https://127.0.0.1:8006. Nothing else on the node is changed; --dry-run prints the commands and runs none. `integration remove` takes the token away again.\n\nProxmox VE from another host (the default kind): create the token first, under Datacenter → Permissions → API Tokens, for a user with the PVEAuditor role on /, privilege separation off (or give the token PVEAuditor itself). Pass its id as --token-id.\n\nOPNsense (--kind opnsense): create a user that is not an administrator, in a group with only these pages: Status: Interfaces overview, System: Gateways, and the lease page of the DHCP server it runs (Services: Kea DHCP, Services: Dnsmasq DNS/DHCP, or Status: DHCP leases for the ISC plugin). Create an API key for that user (System → Access → Users) and pass the key as --key.\n\nA switch or router over SNMP (--kind snmp, --url snmp://host[:port]): v2c with a read-only community (--snmp-version 2c), or, better, v3 with a read-only user (--snmp-version 3 --user …), SHA-256 or SHA authentication (--auth) and AES-128 privacy (--no-privacy for authNoPriv). MD5 and DES are not offered: they are broken. It reads the interfaces, VLANs, LLDP neighbours and bridge table; give the community or user a view of no more.\n\nA Synology NAS (--kind synology, --url snmp://host): turn SNMP on in DSM (Control Panel → Terminal & SNMP → SNMP) with an SNMPv3 user, SHA and AES (or a v2c community), and pass the same options as for a switch, with --auth sha: DSM's SHA is SHA-1, and SHA-256 is the default. It reads DSM's own MIB: system, power and fan status, temperature, model and DSM version, each drive's health, each volume's state and size, and the UPS. On the NAS itself, in the agent's container, use snmp://127.0.0.1.\n\nThe secrets (token secret, API secret, community, v3 passwords, the controller's password) are read from standard input, one per line, never from the command line.\n\nA device's own certificate is usually self-signed: the command shows its SHA-256 fingerprint and asks before trusting it, or takes it from --fingerprint. With a certificate a public authority signed, pass --system-trust instead.\n\nExamples:\n  sudo connlog-agent integration add pve --local\n  sudo connlog-agent integration add pve --local --dry-run\n  sudo connlog-agent integration add pve --url https://pve.lan:8006 --token-id 'connlog@pve!collector'\n  echo \"$SECRET\" | sudo connlog-agent integration add lab --url https://10.0.20.2:8006 --token-id 'connlog@pve!collector' --fingerprint AB:CD:…\n  sudo connlog-agent integration add fw --kind opnsense --url https://10.0.0.1 --key w86XNZob…\n  sudo connlog-agent integration add core --kind snmp --url snmp://10.0.0.2 --snmp-version 3 --user connlog\n  sudo connlog-agent integration add r650-idrac --kind redfish --url https://10.0.0.120 --user connlog\n  sudo connlog-agent integration add nas --kind synology --url snmp://10.0.0.5 --snmp-version 3 --user connlog --auth sha"
+        long_about = "Add an integration and test it. The host reads it within five minutes, as a collector: nothing has to be turned on first, unless root set CONNLOG_COLLECTOR=false.\n\nProxmox VE, on the node itself (--local): makes a read-only user (connlog@pve, role PVEAuditor on /) and an API token for this node with pveum, pins the node's own certificate and reads it at https://127.0.0.1:8006. Nothing else on the node is changed; --dry-run prints the commands and runs none. `integration remove` takes the token away again.\n\nProxmox VE from another host (the default kind): create the token first, under Datacenter → Permissions → API Tokens, for a user with the PVEAuditor role on /, privilege separation off (or give the token PVEAuditor itself). Pass its id as --token-id.\n\nOPNsense (--kind opnsense): create a user that is not an administrator, in a group with only these pages: Status: Interfaces overview, System: Gateways, and the lease page of the DHCP server it runs (Services: Kea DHCP, Services: Dnsmasq DNS/DHCP, or Status: DHCP leases for the ISC plugin). Create an API key for that user (System → Access → Users) and pass the key as --key.\n\nA switch or router over SNMP (--kind snmp, --url snmp://host[:port]): v2c with a read-only community (--snmp-version 2c), or, better, v3 with a read-only user (--snmp-version 3 --user …), SHA-256 or SHA authentication (--auth) and AES-128 privacy (--no-privacy for authNoPriv). MD5 and DES are not offered: they are broken. It reads the interfaces, VLANs, LLDP neighbours and bridge table; give the community or user a view of no more.\n\nA Synology NAS (--kind synology, --url snmp://host): turn SNMP on in DSM (Control Panel → Terminal & SNMP → SNMP) with an SNMPv3 user, SHA and AES (or a v2c community), and pass the same options as for a switch, with --auth sha: DSM's SHA is SHA-1, and SHA-256 is the default. It reads DSM's own MIB: system, power and fan status, temperature, model and DSM version, each drive's health, each volume's state and size, and the UPS. On the NAS itself, in the agent's container, use snmp://127.0.0.1.\n\nThe secrets (token secret, API secret, community, v3 passwords, the controller's password) are read from standard input, one per line, never from the command line.\n\nA device's own certificate is usually self-signed: the command shows its SHA-256 fingerprint and asks before trusting it, or takes it from --fingerprint. With a certificate a public authority signed, pass --system-trust instead.\n\nExamples:\n  sudo connlog-agent integration add pve --local\n  sudo connlog-agent integration add pve --local --dry-run\n  sudo connlog-agent integration add pve --url https://pve.lan:8006 --token-id 'connlog@pve!collector'\n  echo \"$SECRET\" | sudo connlog-agent integration add lab --url https://10.0.20.2:8006 --token-id 'connlog@pve!collector' --fingerprint AB:CD:…\n  sudo connlog-agent integration add fw --kind opnsense --url https://10.0.0.1 --key w86XNZob…\n  sudo connlog-agent integration add core --kind snmp --url snmp://10.0.0.2 --snmp-version 3 --user connlog\n  sudo connlog-agent integration add r650-idrac --kind redfish --url https://10.0.0.120 --user connlog\n  sudo connlog-agent integration add nas --kind synology --url snmp://10.0.0.5 --snmp-version 3 --user connlog --auth sha"
     )]
     Add {
         /// A short name: a-z, 0-9 and -, at most 32
@@ -1065,9 +1066,10 @@ impl Config {
         self.checks == Some(true) && !self.monitor_only()
     }
 
-    /// Whether the running agent is a collector: only an explicit true.
-    pub fn collector_enabled(&self) -> bool {
-        self.collector == Some(true)
+    /// Whether the running agent is a collector: root's true or false, or,
+    /// unset, while an integration is set up.
+    pub fn collector_setting(&self) -> crate::features::integrations::CollectorSetting {
+        crate::features::integrations::CollectorSetting::from_conf(self.collector)
     }
 
     /// Whether the running agent reads Docker's containers: only an

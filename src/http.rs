@@ -221,8 +221,9 @@ pub struct ApiClient {
     discovery: Option<DiscoveryLevel>,
     /// CONNLOG_CHECKS (`X-Checks`); `None` until the daemon says.
     checks_enabled: Option<bool>,
-    /// CONNLOG_COLLECTOR (`X-Collector`); `None` until the daemon says.
-    collector_enabled: Option<bool>,
+    /// CONNLOG_COLLECTOR (`X-Collector`), weighed on every heartbeat;
+    /// `None` until the daemon says.
+    collector: Option<crate::features::integrations::CollectorSetting>,
     /// CONNLOG_MONITOR_ONLY (`X-Monitor-Only`); `None` until the daemon says.
     monitor_only: Option<bool>,
     /// `X-Packaging`; `None` until the daemon says.
@@ -370,7 +371,7 @@ impl ApiClient {
             host_settings: None,
             discovery: None,
             checks_enabled: None,
-            collector_enabled: None,
+            collector: None,
             packaging: None,
             found: None,
             os: None,
@@ -415,9 +416,10 @@ impl ApiClient {
         self.monitor_only = Some(enabled);
     }
 
-    /// Whether this host is a collector, said on every heartbeat (`X-Collector`).
-    pub fn set_collector_enabled(&mut self, enabled: bool) {
-        self.collector_enabled = Some(enabled);
+    /// Whether this host is a collector, said on every heartbeat
+    /// (`X-Collector`): unset, whether an integration is set up now.
+    pub fn set_collector(&mut self, setting: crate::features::integrations::CollectorSetting) {
+        self.collector = Some(setting);
     }
 
     /// What the host runs that an integration could read, said on every
@@ -686,7 +688,9 @@ impl ApiClient {
             );
         }
 
-        if let Some(enabled) = self.collector_enabled {
+        if let Some(setting) = self.collector {
+            let enabled =
+                setting.is_collector(std::path::Path::new(crate::features::integrations::DIR));
             headers.insert(
                 COLLECTOR_HEADER,
                 HeaderValue::from_static(if enabled {
