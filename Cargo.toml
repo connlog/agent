@@ -1,6 +1,6 @@
 [package]
 name = "connlog-agent"
-version = "1.40.0"
+version = "1.41.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/connlog/agent"
@@ -36,6 +36,11 @@ dialoguer = { version = "0.12", default-features = false, features = ["password"
 # shell looks (owner, 2026-10-31): static scripts from the clap definition,
 # no runtime of its own. With it the release binary is 6.8 MiB of the 12.
 clap_complete = "4.6"
+# The metrics upload goes gzip-compressed (the platform has accepted
+# `Content-Encoding: gzip` on /api/agents/metrics since it was built): the
+# minute's JSON is ~2.4 KB of repeated series names, a quarter of that
+# compressed. The pure-Rust backend (miniz_oxide), no C zlib to link.
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 
 # Unix-only: geteuid() etc.
 [target.'cfg(unix)'.dependencies]

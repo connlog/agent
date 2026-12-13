@@ -1,6 +1,7 @@
 //! The extended metrics (docs/roadmap/metrics.md, M.1): named series beyond
 //! the heartbeat's four numbers, uploaded once a minute to
-//! `POST /api/agents/metrics` (`application/vnd.connlog.metrics.v1+json`).
+//! `POST /api/agents/metrics` (`application/vnd.connlog.metrics.v1+json`),
+//! gzip-compressed (`Content-Encoding: gzip`, about a quarter of the size).
 //!
 //! What it may never do is stop a heartbeat ("What may not stop the
 //! heartbeat" in docs/agent-architecture.md), so:
@@ -612,7 +613,7 @@ fn run(
         let series = collect(&mut sources, toggles.get());
         let at = crate::clock::now_unix_secs();
         let body = encode(at, &series);
-        let outcome = client.upload_network(METRICS_PATH, CONTENT_TYPE, body);
+        let outcome = client.upload_network_gzip(METRICS_PATH, CONTENT_TYPE, &body);
         if let Some(line) = log.note(&outcome, series.len()) {
             if outcome.is_ok() {
                 log::info!("{line}");

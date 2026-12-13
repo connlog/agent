@@ -6,6 +6,17 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.41.0] — 2026-12-11
+
+### Changed
+
+- **The metrics upload goes gzip-compressed.** The minute's extended metrics
+  (`POST /api/agents/metrics`) are sent with `Content-Encoding: gzip`: a
+  host's 40 series measured 2,392 bytes as JSON and 510 compressed, a fifth
+  of the traffic. Every platform version accepts it (the route has gunzipped
+  since it was built); other uploads are unchanged. Pure-Rust `flate2`
+  (miniz_oxide), +65 KiB on the release binary.
+
 ## [1.40.0] — 2026-12-11
 
 ### Changed

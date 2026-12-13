@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use reqwest::blocking::Client;
-use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
+use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE};
 use reqwest::StatusCode;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -1148,9 +1148,35 @@ impl ApiClient {
         content_type: &'static str,
         body: Vec<u8>,
     ) -> Result<bool, ApiError> {
-        let response = self
+        self.send_upload(path, self.upload_request(path, content_type).body(body))
+    }
+
+    /// [`Self::upload_network`] with the body gzip-compressed and sent as
+    /// `Content-Encoding: gzip`. Only for a route that accepts it: today
+    /// `/api/agents/metrics`, which has gunzipped since it was built, so
+    /// every platform version an agent can meet takes it. Any other route
+    /// would read the compressed bytes as JSON and refuse them (400).
+    pub fn upload_network_gzip(
+        &self,
+        path: &str,
+        content_type: &'static str,
+        body: &[u8],
+    ) -> Result<bool, ApiError> {
+        let compressed = gzip(body).with_context(|| format!("Failed to compress {path}"))?;
+        let request = self
             .upload_request(path, content_type)
-            .body(body)
+            .header(CONTENT_ENCODING, "gzip")
+            .body(compressed);
+        self.send_upload(path, request)
+    }
+
+    /// Send one upload and read the platform's `accepted` from the answer.
+    fn send_upload(
+        &self,
+        path: &str,
+        request: reqwest::blocking::RequestBuilder,
+    ) -> Result<bool, ApiError> {
+        let response = request
             .send()
             .with_context(|| format!("Failed to send {path}"))?;
         if !response.status().is_success() {
@@ -1523,6 +1549,19 @@ pub(crate) fn encode_heartbeat(payload: &HeartbeatPayload) -> [u8; 32] {
     frame
 }
 
+/// `bytes` as one gzip member at the default level. Level 6 is where the
+/// minute's metrics JSON stops getting smaller for the CPU spent: 9 saves a
+/// few bytes more at twice the time.
+fn gzip(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+    use std::io::Write;
+    let mut encoder = flate2::write::GzEncoder::new(
+        Vec::with_capacity(bytes.len() / 3),
+        flate2::Compression::default(),
+    );
+    encoder.write_all(bytes)?;
+    encoder.finish()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1550,6 +1589,79 @@ mod tests {
             message: String::new()
         }
         .is_unreachable());
+    }
+
+    /// The metrics upload arrives as the platform reads it: gzip named in
+    /// `Content-Encoding`, the content type unchanged, and the body the same
+    /// bytes once gunzipped. A one-request server on loopback stands in for
+    /// the platform.
+    #[test]
+    fn a_gzip_upload_says_so_and_gunzips_to_the_body() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut headers = Vec::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" {
+                    break;
+                }
+                headers.push(line.trim_end().to_ascii_lowercase());
+            }
+            let length: usize = headers
+                .iter()
+                .find_map(|h| h.strip_prefix("content-length: "))
+                .unwrap()
+                .parse()
+                .unwrap();
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let reply = "{\"ok\":true,\"data\":{\"accepted\":true}}";
+            write!(
+                &stream,
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
+            (headers, body)
+        });
+
+        let body =
+            br#"{"v":1,"at":1765400000,"series":[{"name":"cpu.user","value":1.5}]}"#.repeat(20);
+        let client = ApiClient::new(base, "agent_test".into()).unwrap();
+        let accepted = client
+            .upload_network_gzip(
+                "/api/agents/metrics",
+                "application/vnd.connlog.metrics.v1+json",
+                &body,
+            )
+            .unwrap();
+        assert!(accepted);
+
+        let (headers, sent) = server.join().unwrap();
+        assert!(
+            headers.contains(&"content-encoding: gzip".to_string()),
+            "{headers:?}"
+        );
+        assert!(
+            headers.contains(&"content-type: application/vnd.connlog.metrics.v1+json".to_string()),
+            "{headers:?}"
+        );
+        assert!(
+            sent.len() < body.len() / 4,
+            "{} of {} bytes",
+            sent.len(),
+            body.len()
+        );
+        let mut gunzipped = Vec::new();
+        flate2::read::GzDecoder::new(&sent[..])
+            .read_to_end(&mut gunzipped)
+            .unwrap();
+        assert_eq!(gunzipped, body);
     }
 
     /// REGRESSION: a careless `.timeout(Duration::from_secs(60))` would let a
