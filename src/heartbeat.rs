@@ -88,6 +88,11 @@ pub struct HeartbeatResponse {
     /// use is no request. Ignored unless CONNLOG_CHECKS is on.
     #[serde(default, deserialize_with = "lenient_check_request")]
     pub check_request: Option<crate::features::checks::CheckRequest>,
+    /// Machines to wake (`POST /api/agents/wake`), already cut to the
+    /// agent's caps. Read leniently: a request the agent cannot use is no
+    /// request. Ignored while Wake-on-LAN is off here.
+    #[serde(default, deserialize_with = "lenient_wake_request")]
+    pub wake_request: Option<crate::features::wake::WakeRequest>,
     /// The platform takes this host's observed connections (T11.1). Read
     /// leniently: only JSON `true` asks.
     #[serde(default, deserialize_with = "lenient_bool")]
@@ -126,6 +131,14 @@ fn lenient_probe_request<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<crate::features::reachability::ProbeRequest>, D::Error> {
     Ok(crate::features::reachability::ProbeRequest::from_json(
+        &serde_json::Value::deserialize(deserializer)?,
+    ))
+}
+
+fn lenient_wake_request<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<crate::features::wake::WakeRequest>, D::Error> {
+    Ok(crate::features::wake::WakeRequest::from_json(
         &serde_json::Value::deserialize(deserializer)?,
     ))
 }

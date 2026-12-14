@@ -20,6 +20,7 @@ use crate::features::quick_actions::{
     QuickActionRequest, QuickActionResultPayload, QuickActionsManifestPayload,
 };
 use crate::features::remote_reboot::{RebootReport, REBOOT_MESSAGE_HEADER, REBOOT_STATE_HEADER};
+use crate::features::wake::{WAKE_DISABLED, WAKE_ENABLED, WAKE_HEADER};
 use crate::heartbeat::{AgentConfig, HeartbeatPayload, HeartbeatResponse};
 use crate::platform::os_release::{
     OsRelease, OS_BASE_VERSION_HEADER, OS_ID_HEADER, OS_LIKE_HEADER, OS_VERSION_HEADER,
@@ -221,6 +222,8 @@ pub struct ApiClient {
     discovery: Option<DiscoveryLevel>,
     /// CONNLOG_CHECKS (`X-Checks`); `None` until the daemon says.
     checks_enabled: Option<bool>,
+    /// Wake-on-LAN on or off (`X-Wake`); `None` until the daemon says.
+    wake_enabled: Option<bool>,
     /// CONNLOG_COLLECTOR (`X-Collector`), weighed on every heartbeat;
     /// `None` until the daemon says.
     collector: Option<crate::features::integrations::CollectorSetting>,
@@ -371,6 +374,7 @@ impl ApiClient {
             host_settings: None,
             discovery: None,
             checks_enabled: None,
+            wake_enabled: None,
             collector: None,
             packaging: None,
             found: None,
@@ -408,6 +412,12 @@ impl ApiClient {
     /// heartbeat (`X-Checks`).
     pub fn set_checks_enabled(&mut self, enabled: bool) {
         self.checks_enabled = Some(enabled);
+    }
+
+    /// Report whether this host sends wake packets, on every heartbeat
+    /// (`X-Wake`).
+    pub fn set_wake_enabled(&mut self, enabled: bool) {
+        self.wake_enabled = Some(enabled);
     }
 
     /// Whether root locked this host to reporting only, said on every
@@ -674,6 +684,13 @@ impl ApiClient {
                 HOST_SETTINGS_HEADER,
                 HeaderValue::from_str(&settings.header_value())
                     .context("Failed to create host settings header")?,
+            );
+        }
+
+        if let Some(enabled) = self.wake_enabled {
+            headers.insert(
+                WAKE_HEADER,
+                HeaderValue::from_static(if enabled { WAKE_ENABLED } else { WAKE_DISABLED }),
             );
         }
 
@@ -2357,6 +2374,10 @@ mod shared_fixtures {
             (
                 super::COLLECTOR_HEADER,
                 Sent::OneOf(&[super::COLLECTOR_ENABLED, super::COLLECTOR_DISABLED]),
+            ),
+            (
+                super::WAKE_HEADER,
+                Sent::OneOf(&[super::WAKE_ENABLED, super::WAKE_DISABLED]),
             ),
             (
                 super::MONITOR_ONLY_HEADER,

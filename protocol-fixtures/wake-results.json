@@ -1,0 +1,45 @@
+[
+  {
+    "description": "One of each outcome, as the agent writes them.",
+    "accepted": true,
+    "upload": {
+      "version": 1,
+      "results": [
+        { "id": "wk_sent", "outcome": "sent", "reason": null, "ms": null },
+        { "id": "wk_up", "outcome": "up", "reason": null, "ms": 41200 },
+        { "id": "wk_none", "outcome": "no-answer", "reason": null, "ms": null },
+        { "id": "wk_fail", "outcome": "failed", "reason": "no-interface", "ms": null },
+        { "id": "wk_busy", "outcome": "sent", "reason": "busy", "ms": null }
+      ]
+    }
+  },
+  {
+    "description": "A failure without a reason is refused.",
+    "accepted": false,
+    "upload": {
+      "version": 1,
+      "results": [{ "id": "wk_1", "outcome": "failed", "reason": null, "ms": null }]
+    }
+  },
+  {
+    "description": "Up without its time is refused.",
+    "accepted": false,
+    "upload": {
+      "version": 1,
+      "results": [{ "id": "wk_1", "outcome": "up", "reason": null, "ms": null }]
+    }
+  },
+  {
+    "description": "An unknown outcome is refused.",
+    "accepted": false,
+    "upload": {
+      "version": 1,
+      "results": [{ "id": "wk_1", "outcome": "woken", "reason": null, "ms": null }]
+    }
+  },
+  {
+    "description": "Another version is refused.",
+    "accepted": false,
+    "upload": { "version": 2, "results": [] }
+  }
+]

@@ -227,6 +227,18 @@ pub struct Config {
     #[arg(long = "enable-checks", global = true)]
     pub enable_checks: bool,
 
+    /// Whether this host sends Wake-on-LAN packets for the console
+    /// (CONNLOG_ALLOW_WAKE). Unset is on: only false turns it off.
+    #[arg(
+        long = "allow-wake",
+        env = "CONNLOG_ALLOW_WAKE",
+        action = clap::ArgAction::Set,
+        value_parser = clap::builder::BoolishValueParser::new(),
+        global = true,
+        hide = true
+    )]
+    pub allow_wake: Option<bool>,
+
     /// Whether this host is a collector (CONNLOG_COLLECTOR): it reads the
     /// integrations in /etc/connlog/integrations.d and reports them. Unset,
     /// it is one while an integration is set up there; true or false is
@@ -638,6 +650,18 @@ pub enum LocalConfigCommand {
     /// Stop running checks (the default)
     DisableChecks,
 
+    /// Send Wake-on-LAN packets when someone in ConnLog wakes a machine (the default)
+    #[command(
+        long_about = "Set CONNLOG_ALLOW_WAKE=true in /etc/connlog/agent.conf and restart the agent service.\n\nOn is already the default unless the file says false. When a Member in ConnLog wakes a machine on this host's networks, the agent sends that machine's Wake-on-LAN magic packet (102 bytes, UDP port 9) to the broadcast address of each of this host's IPv4 subnets, and, given the machine's address, checks for up to 5 minutes whether it came up. At most 8 machines a request; nothing but the packet is sent, and no new privilege is needed.\n\nExample:\n  sudo connlog-agent config enable-wake"
+    )]
+    EnableWake,
+
+    /// Never send Wake-on-LAN packets from this host
+    #[command(
+        long_about = "Set CONNLOG_ALLOW_WAKE=false in /etc/connlog/agent.conf and restart the agent service.\n\nThe agent then refuses every wake ConnLog asks for and says so, and the console stops offering this host to wake machines from.\n\nExample:\n  sudo connlog-agent config disable-wake"
+    )]
+    DisableWake,
+
     /// Make this host a collector, even before an integration is set up on it
     #[command(
         long_about = "Set CONNLOG_COLLECTOR=true in /etc/connlog/agent.conf and restart the agent service.\n\nThe agent reads the integrations in /etc/connlog/integrations.d (see `connlog-agent integration`) every five minutes while ConnLog asks for them, and reports what they read: for Proxmox VE, its nodes, bridges, guests, their interfaces' MAC addresses, bridges and VLAN tags. Credentials stay on this host; a report never carries one. Without this setting the host is a collector while an integration is set up on it, so this is rarely needed: `integration add` is enough.\n\nExample:\n  sudo connlog-agent config enable-collector"
@@ -1042,6 +1066,9 @@ impl Config {
         if self.checks == Some(true) {
             lines.push(crate::features::checks::CONF_CHECKS);
         }
+        if self.allow_wake == Some(true) {
+            lines.push(crate::features::wake::CONF_WAKE);
+        }
         if self.unlocked_discovery_ceiling() != DiscoveryLevel::Off {
             lines.push(CONF_DISCOVERY);
         }
@@ -1064,6 +1091,12 @@ impl Config {
     /// Whether the running agent runs checks: only an explicit true.
     pub fn checks_enabled(&self) -> bool {
         self.checks == Some(true) && !self.monitor_only()
+    }
+
+    /// Whether the running agent sends wake packets: unless root wrote
+    /// false, or locked the host monitor only.
+    pub fn wake_enabled(&self) -> bool {
+        self.allow_wake != Some(false) && !self.monitor_only()
     }
 
     /// Whether the running agent is a collector: root's true or false, or,
@@ -1429,31 +1462,46 @@ mod tests {
             "true",
             "--checks",
             "true",
+            "--allow-wake",
+            "true",
             "--discovery",
             "active",
         ];
         let cfg = Config::parse_from(open);
         assert!(cfg.remote_reboot_allowed());
         assert!(cfg.checks_enabled());
+        assert!(cfg.wake_enabled());
         assert_eq!(cfg.discovery_ceiling(), DiscoveryLevel::Active);
         assert!(cfg.overridden_by_monitor_only().is_empty());
 
         let cfg = Config::parse_from(open.into_iter().chain(["--monitor-only"]));
         assert!(!cfg.remote_reboot_allowed());
         assert!(!cfg.checks_enabled());
+        assert!(!cfg.wake_enabled());
         assert_eq!(cfg.discovery_ceiling(), DiscoveryLevel::Off);
         assert_eq!(
             cfg.overridden_by_monitor_only(),
             [
                 "CONNLOG_ALLOW_REMOTE_REBOOT",
                 crate::features::checks::CONF_CHECKS,
+                crate::features::wake::CONF_WAKE,
                 CONF_DISCOVERY
             ]
         );
 
-        // Nothing to override on a host that never opened anything.
+        // Nothing to override on a host that never opened anything, though
+        // Wake-on-LAN, on by default, is off under the lock all the same.
         let cfg = Config::parse_from(["connlog-agent", "--monitor-only"]);
         assert!(cfg.overridden_by_monitor_only().is_empty());
+        assert!(!cfg.wake_enabled());
+    }
+
+    /// Wake-on-LAN is on unless root writes false (owner, 2026-12-14).
+    #[test]
+    fn wake_is_on_unless_set_to_false() {
+        assert!(Config::parse_from(["connlog-agent"]).wake_enabled());
+        assert!(Config::parse_from(["connlog-agent", "--allow-wake", "true"]).wake_enabled());
+        assert!(!Config::parse_from(["connlog-agent", "--allow-wake", "false"]).wake_enabled());
     }
 
     #[test]

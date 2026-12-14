@@ -11,6 +11,7 @@
 //! | run a quick action | none is published, polled for or run |
 //! | discovery, probes, sweeps, traces | the ceiling is `off` |
 //! | checks | off |
+//! | Wake-on-LAN | off, whatever `CONNLOG_ALLOW_WAKE` says |
 //!
 //! It wins over every other line of the file, so one line is the whole
 //! answer to "what can ConnLog do here". What the host itself decided to

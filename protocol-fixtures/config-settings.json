@@ -28,6 +28,7 @@
     { "name": "probe-public", "key": "CONNLOG_PROBE_PUBLIC", "kind": "switch" },
     { "name": "sweep-routed", "key": "CONNLOG_SWEEP_ROUTED", "kind": "switch" },
     { "name": "checks", "key": "CONNLOG_CHECKS", "kind": "switch" },
+    { "name": "wake", "key": "CONNLOG_ALLOW_WAKE", "kind": "switch", "since": "1.42.0" },
     { "name": "collector", "key": "CONNLOG_COLLECTOR", "kind": "switch" },
     {
       "name": "watch-units",

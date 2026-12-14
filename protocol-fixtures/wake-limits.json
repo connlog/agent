@@ -1,0 +1,10 @@
+{
+  "description": "What one wake request may ask and how a woken machine is watched. The agent's features::wake compiles these in; the platform's wake.ts writes no request that asks for more.",
+  "maxTargets": 8,
+  "maxWatched": 16,
+  "port": 9,
+  "repeats": 3,
+  "watchEveryMs": 5000,
+  "watchForMs": 300000,
+  "watchPorts": [22, 80, 443, 445, 3389]
+}

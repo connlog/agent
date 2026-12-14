@@ -230,6 +230,10 @@ pub fn install(
             .as_deref()
             .and_then(|conf| conf_bool(conf, crate::features::checks::CONF_CHECKS))
     });
+    // Wake-on-LAN is never written by install: on unless the file says false.
+    let wake = existing
+        .as_deref()
+        .and_then(|conf| conf_bool(conf, crate::features::wake::CONF_WAKE));
     // The same for the lock. Dropping it here would hand the dashboard back
     // what root took away, on a reinstall that never mentioned it.
     let monitor_only = monitor_only.or_else(|| {
@@ -292,6 +296,12 @@ pub fn install(
             println!("  Checks on (CONNLOG_CHECKS=true)");
         } else {
             println!("  Checks off (to run them: sudo connlog-agent config enable-checks)");
+        }
+
+        if wake == Some(false) {
+            println!("  Wake-on-LAN off (CONNLOG_ALLOW_WAKE=false)");
+        } else {
+            println!("  Wake-on-LAN on (to turn it off: sudo connlog-agent config disable-wake)");
         }
 
         let discovery = network_map.discovery.unwrap_or_default();
@@ -791,6 +801,15 @@ pub fn set_postmortem_sharing(enabled: bool) -> Result<()> {
 pub fn set_checks(enabled: bool) -> Result<()> {
     set_agent_conf_value(
         crate::features::checks::CONF_CHECKS,
+        if enabled { "true" } else { "false" },
+    )
+}
+
+/// Let this host send wake packets (the default), or stop it, then restart
+/// the service.
+pub fn set_wake(enabled: bool) -> Result<()> {
+    set_agent_conf_value(
+        crate::features::wake::CONF_WAKE,
         if enabled { "true" } else { "false" },
     )
 }

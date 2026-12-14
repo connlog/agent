@@ -37,8 +37,9 @@ pub struct Setting {
 pub enum Kind {
     /// On or off, written `true` or `false`. Strict: the agent refuses to
     /// start on any other word (clap's boolish parser). Otherwise anything
-    /// but a false word reads as on.
-    Switch { strict: bool },
+    /// but a false word reads as on. `default_on`: what the agent does while
+    /// the file says nothing.
+    Switch { strict: bool, default_on: bool },
     /// One of the discovery levels.
     Level,
     /// A site name, as the network map takes it; others are ignored.
@@ -64,7 +65,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         name: "hostname",
         key: "CONNLOG_EXPOSE_SYSTEM_INFO",
-        kind: Kind::Switch { strict: false },
+        kind: Kind::Switch { strict: false, default_on: false },
         title: "Hostname sharing",
         about: "Share this machine's hostname, kernel and exact OS version",
         sends: "ConnLog shows and keeps this machine's hostname, kernel, architecture and exact OS version (without it, only the distribution is kept).",
@@ -72,7 +73,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         name: "remote-reboot",
         key: "CONNLOG_ALLOW_REMOTE_REBOOT",
-        kind: Kind::Switch { strict: true },
+        kind: Kind::Switch { strict: true, default_on: false },
         title: "Remote reboot",
         about: "Let the dashboard reboot this host",
         sends: "Nothing more is sent. The dashboard's Reboot button can restart this host; the root-side hook checks this file too.",
@@ -80,7 +81,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         name: "postmortem",
         key: "CONNLOG_SHARE_POSTMORTEM",
-        kind: Kind::Switch { strict: true },
+        kind: Kind::Switch { strict: true, default_on: false },
         title: "Crash reports",
         about: "Send a crash's last warnings with its outage report",
         sends: "After a crash, power cut or hard reset: the previous boot's last journal and kernel warnings, secrets masked, at most 8 KB, with the outage report. Needs a persistent journal.",
@@ -88,7 +89,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         name: "hold-updates",
         key: "CONNLOG_HOLD_UPDATES",
-        kind: Kind::Switch { strict: true },
+        kind: Kind::Switch { strict: true, default_on: false },
         title: "Hold updates",
         about: "Stay on this version until someone runs `connlog-agent update`",
         sends: "Nothing more is sent. The agent stops installing new releases by itself, security fixes included: run `sudo connlog-agent update` to move it.",
@@ -96,7 +97,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         name: "monitor-only",
         key: CONF_MONITOR_ONLY,
-        kind: Kind::Switch { strict: true },
+        kind: Kind::Switch { strict: true, default_on: false },
         title: "Monitor only",
         about: "Only report: refuse everything the dashboard could ask this host to do",
         sends: "Nothing more is sent. The agent refuses reboot, removal and quick actions from the dashboard, and its discovery and checks are off, whatever the other settings say. Readings and signed updates continue; only root on this host can lift it.",
@@ -128,7 +129,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         name: "probe-public",
         key: CONF_PROBE_PUBLIC,
-        kind: Kind::Switch { strict: true },
+        kind: Kind::Switch { strict: true, default_on: false },
         title: "Public probes",
         about: "Let reachability tests reach public addresses",
         sends: "Reachability tests may reach public addresses too, not only private ones.",
@@ -136,7 +137,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         name: "sweep-routed",
         key: CONF_SWEEP_ROUTED,
-        kind: Kind::Switch { strict: true },
+        kind: Kind::Switch { strict: true, default_on: false },
         title: "Sweeps beyond this host's subnets",
         about: "Let a sweep reach a private subnet this host is not on",
         sends: "At the active level, when a subnet is listed in ConnLog to be swept from this host: an echo and handshakes to well-known ports go through its gateway to every address of that private subnet, a /22 at most. Without it only this host's own subnets are swept.",
@@ -144,15 +145,23 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         name: "checks",
         key: CONF_CHECKS,
-        kind: Kind::Switch { strict: true },
+        kind: Kind::Switch { strict: true, default_on: false },
         title: "Checks",
         about: "Run the checks ConnLog assigns: ping, TCP, HTTP(S), DNS",
         sends: "Runs the checks ConnLog assigns (ping, TCP connect, HTTP(S) status and timing, DNS) and sends their results, never a response body.",
     },
     Setting {
+        name: "wake",
+        key: crate::features::wake::CONF_WAKE,
+        kind: Kind::Switch { strict: true, default_on: true },
+        title: "Wake-on-LAN",
+        about: "Send Wake-on-LAN packets when someone in ConnLog wakes a machine on this host's networks",
+        sends: "When a Member wakes a machine in ConnLog: its magic packet (102 bytes, UDP port 9) to the broadcast address of each of this host's IPv4 subnets, and, given its address, an echo and handshakes to it for up to 5 minutes to see it come up. Nothing else is sent.",
+    },
+    Setting {
         name: "collector",
         key: CONF_COLLECTOR,
-        kind: Kind::Switch { strict: true },
+        kind: Kind::Switch { strict: true, default_on: false },
         title: "Collector",
         about: "Read the integrations set up on this host",
         sends: "Reads the integrations in /etc/connlog/integrations.d every five minutes while ConnLog asks, and sends what they report. Their credentials stay on this host.",
@@ -168,7 +177,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         name: "docker",
         key: CONF_DOCKER,
-        kind: Kind::Switch { strict: true },
+        kind: Kind::Switch { strict: true, default_on: false },
         title: "Docker containers",
         about: "Read this host's Docker containers from the Docker socket",
         sends: "Every minute: how many containers run, restart, are paused or stopped, and for up to 16 by name whether each runs, its restarts, CPU and memory. Never an image, a command, an environment or a log. Read-only, but it needs the docker group (`sudo usermod -aG docker connlog-agent`), and that group can control every container: it is root on this host.",
@@ -208,7 +217,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         name: "bmc-insecure-tls",
         key: "CONNLOG_BMC_INSECURE_TLS",
-        kind: Kind::Switch { strict: false },
+        kind: Kind::Switch { strict: false, default_on: false },
         title: "BMC self-signed",
         about: "Accept the BMC's self-signed certificate",
         sends: "",
@@ -286,6 +295,25 @@ pub(crate) fn switch_word(raw: &str) -> Option<bool> {
 }
 
 impl Setting {
+    /// A switch's word while the file says nothing.
+    pub(crate) fn default_on(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::Switch {
+                default_on: true,
+                ..
+            }
+        )
+    }
+
+    fn default_word(&self) -> &'static str {
+        if self.default_on() {
+            "on"
+        } else {
+            "off"
+        }
+    }
+
     /// What a person typed, as the file holds it: `on` becomes `true`, a
     /// level is lowercased. An error says what would have been accepted.
     pub fn parse(&self, raw: &str) -> Result<String, String> {
@@ -333,6 +361,9 @@ impl Setting {
     pub(crate) fn shown(&self, value: Option<&str>) -> String {
         let Some(value) = value.filter(|v| !v.trim().is_empty()) else {
             return match self.kind {
+                Kind::Switch {
+                    default_on: true, ..
+                } => "on (default)".into(),
                 Kind::Switch { .. } => "off (default)".into(),
                 Kind::Level => "off (default)".into(),
                 Kind::Seconds => "300 (default)".into(),
@@ -341,7 +372,7 @@ impl Setting {
             };
         };
         match self.kind {
-            Kind::Switch { strict } => match switch_word(value) {
+            Kind::Switch { strict, .. } => match switch_word(value) {
                 Some(true) => "on".into(),
                 Some(false) => "off".into(),
                 None if strict => format!("{value:?} (not on or off: see `config check`)"),
@@ -450,7 +481,7 @@ fn judge_line(key: &str, value: &str) -> Option<(bool, String)> {
     };
     let value = value.trim();
     match setting.kind {
-        Kind::Switch { strict } if switch_word(value).is_none() => Some(if strict {
+        Kind::Switch { strict, .. } if switch_word(value).is_none() => Some(if strict {
             (
                 true,
                 format!("{value:?} is not on or off: the agent will not start"),
@@ -614,7 +645,7 @@ pub fn run_get(name: &str) -> Result<()> {
             _ if value.as_deref().is_some_and(|v| !v.trim().is_empty()) => {
                 setting.shown(value.as_deref())
             }
-            _ => "off".into(),
+            _ => setting.default_word().into(),
         },
         _ => value.unwrap_or_default(),
     };
@@ -704,7 +735,7 @@ mod tests {
                 .iter()
                 .find(|(env, _)| env == setting.key)
                 .unwrap_or_else(|| panic!("{} is not an argument Config reads", setting.key));
-            if let Kind::Switch { strict } = setting.kind {
+            if let Kind::Switch { strict, .. } = setting.kind {
                 let sets = matches!(arg.get_action(), clap::ArgAction::Set);
                 assert_eq!(
                     strict, sets,

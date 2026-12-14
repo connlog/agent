@@ -1598,6 +1598,36 @@ fn heartbeat_reads_probe_request_leniently() {
     }
 }
 
+/// A malformed `wake_request` is no request and never costs the heartbeat.
+#[test]
+fn heartbeat_reads_wake_request_leniently() {
+    for (field, expected) in [
+        (
+            r#","wake_request":{"targets":[{"id":"wk_1","mac":"00:11:22:33:44:55"}]}"#,
+            Some(1),
+        ),
+        (
+            r#","wake_request":{"targets":[{"id":"wk_1","mac":"ff:ff:ff:ff:ff:ff"}]}"#,
+            Some(0),
+        ),
+        (r#","wake_request":{"targets":"all"}"#, None),
+        (r#","wake_request":"00:11:22:33:44:55""#, None),
+        (r#","wake_request":null"#, None),
+        ("", None),
+    ] {
+        let body =
+            format!(r#"{{"ok":true,"server_time":"t","expected_interval_seconds":60{field}}}"#);
+        let (base, _rx) = one_shot_server("200 OK", body.into_bytes());
+        let client = ApiClient::new(base, "test-token".into()).expect("ApiClient::new");
+        let resp = client.send_heartbeat(&make_payload(), None).expect("ok");
+        assert_eq!(
+            resp.wake_request.as_ref().map(|w| w.targets.len()),
+            expected,
+            "{field}"
+        );
+    }
+}
+
 /// T12.1: a host below `active` (here, at `peers` by its own conf) answers a
 /// sweep request with `not-active` and sends nothing on the network: the
 /// prober and the multicast asker would panic if asked.

@@ -37,3 +37,4 @@ pub mod sweep;
 pub mod system_id;
 pub mod trace;
 pub mod vlan;
+pub mod wake;

@@ -179,7 +179,8 @@ impl Draft {
 fn same(at: usize, saved: Option<&str>, value: &str) -> bool {
     match SETTINGS[at].kind {
         Kind::Switch { .. } => {
-            saved.and_then(switch_word).unwrap_or(false) == switch_word(value).unwrap_or(false)
+            let unset = SETTINGS[at].default_on();
+            saved.and_then(switch_word).unwrap_or(unset) == switch_word(value).unwrap_or(unset)
         }
         Kind::Level => saved.unwrap_or("off").eq_ignore_ascii_case(value),
         _ => saved.unwrap_or_default() == value,
@@ -480,7 +481,7 @@ fn edit(draft: &mut Draft, at: usize) -> Result<()> {
                 .value(at)
                 .as_deref()
                 .and_then(switch_word)
-                .unwrap_or(false);
+                .unwrap_or(setting.default_on());
             if on && !setting.sends.is_empty() {
                 println!("\n{}", setting.sends);
             }

@@ -1,0 +1,64 @@
+[
+  {
+    "description": "Two targets, one with an address to watch: both are woken, the first is watched.",
+    "request": {
+      "targets": [
+        { "id": "wk_01J0A", "mac": "00:11:22:33:44:55", "address": "192.168.1.50" },
+        { "id": "wk_01J0B", "mac": "AA-BB-CC-DD-EE-F0" }
+      ]
+    },
+    "wakes": ["wk_01J0A", "wk_01J0B"],
+    "watches": ["wk_01J0A"]
+  },
+  {
+    "description": "More than 8 targets: the first 8 are woken, the rest dropped unread.",
+    "request": {
+      "targets": [
+        { "id": "t0", "mac": "00:11:22:33:44:00" },
+        { "id": "t1", "mac": "00:11:22:33:44:01" },
+        { "id": "t2", "mac": "00:11:22:33:44:02" },
+        { "id": "t3", "mac": "00:11:22:33:44:03" },
+        { "id": "t4", "mac": "00:11:22:33:44:04" },
+        { "id": "t5", "mac": "00:11:22:33:44:05" },
+        { "id": "t6", "mac": "00:11:22:33:44:06" },
+        { "id": "t7", "mac": "00:11:22:33:44:07" },
+        { "id": "t8", "mac": "00:11:22:33:44:08" }
+      ]
+    },
+    "wakes": ["t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7"],
+    "watches": []
+  },
+  {
+    "description": "A broadcast, a multicast or an all-zero MAC, a malformed one and a bad id are dropped; the good target is still woken.",
+    "request": {
+      "targets": [
+        { "id": "bcast", "mac": "ff:ff:ff:ff:ff:ff" },
+        { "id": "mcast", "mac": "01:00:5e:00:00:01" },
+        { "id": "zero", "mac": "00:00:00:00:00:00" },
+        { "id": "short", "mac": "00:11:22:33:44" },
+        { "id": "bad/id", "mac": "00:11:22:33:44:55" },
+        { "id": "good", "mac": "00:11:22:33:44:55" }
+      ]
+    },
+    "wakes": ["good"],
+    "watches": []
+  },
+  {
+    "description": "A public, loopback or unreadable address is not watched; the target is still woken.",
+    "request": {
+      "targets": [
+        { "id": "public", "mac": "00:11:22:33:44:55", "address": "8.8.8.8" },
+        { "id": "loop", "mac": "00:11:22:33:44:56", "address": "127.0.0.1" },
+        { "id": "junk", "mac": "00:11:22:33:44:57", "address": "nas.local" },
+        { "id": "lan", "mac": "00:11:22:33:44:58", "address": "10.0.0.9" }
+      ]
+    },
+    "wakes": ["public", "loop", "junk", "lan"],
+    "watches": ["lan"]
+  },
+  {
+    "description": "Not an object with a targets list: no request at all.",
+    "request": { "targets": "all" },
+    "wakes": null
+  }
+]

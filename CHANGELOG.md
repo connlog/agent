@@ -6,6 +6,23 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.42.0] — 2026-12-14
+
+### Added
+
+- **Wake-on-LAN.** A heartbeat answer may carry `wake_request`: up to 8
+  machines, each a MAC and optionally a private address. The agent sends each
+  one's magic packet (102 bytes, UDP port 9) to the directed broadcast
+  address of every IPv4 subnet the host is on, three times a second apart,
+  from a plain UDP socket: no raw socket, no capability. Given an address, it
+  then watches for up to 5 minutes (an echo, then handshakes to 22, 80, 443,
+  445, 3389) and reports `up` with the time it took, or `no-answer`, to
+  `POST /api/agents/wake`. A target already handled is answered from memory,
+  never woken twice. On by default (owner, 2026-12-14: Wake-on-LAN is
+  switched on per machine, in its firmware); `CONNLOG_ALLOW_WAKE=false`
+  (`config disable-wake`) or the monitor-only lock turns it off, reported as
+  `X-Wake`. `config set wake` and the menu know it.
+
 ## [1.41.0] — 2026-12-11
 
 ### Changed

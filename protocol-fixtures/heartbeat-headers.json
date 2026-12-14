@@ -208,6 +208,16 @@
     "invalid": ["", "true", "on", "enabled,disabled"]
   },
   {
+    "description": "Whether this host sends Wake-on-LAN packets for the console (CONNLOG_ALLOW_WAKE in the root-only agent.conf: on unless it says false, off under the monitor-only lock). Sent by the daemon on every heartbeat; absent from agents that predate Wake-on-LAN, which are never asked to wake anything.",
+    "header": "X-Wake",
+    "valid": [
+      { "sent": "enabled", "read": "enabled" },
+      { "sent": "disabled", "read": "disabled" },
+      { "sent": "ENABLED", "read": "enabled" }
+    ],
+    "invalid": ["", "on", "true", "yes"]
+  },
+  {
     "description": "Whether this host is a collector, reading the customer's own equipment through integrations (CONNLOG_COLLECTOR in the root-only agent.conf). Sent by the daemon on every heartbeat; absent from agents that predate integrations.",
     "header": "X-Collector",
     "valid": [

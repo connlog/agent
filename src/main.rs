@@ -412,6 +412,8 @@ fn main() -> Result<()> {
                 }
                 LocalConfigCommand::EnableChecks => return install::set_checks(true),
                 LocalConfigCommand::DisableChecks => return install::set_checks(false),
+                LocalConfigCommand::EnableWake => return install::set_wake(true),
+                LocalConfigCommand::DisableWake => return install::set_wake(false),
                 LocalConfigCommand::EnableCollector => return install::set_collector(true),
                 LocalConfigCommand::DisableCollector => return install::set_collector(false),
                 LocalConfigCommand::SetDiscovery { level } => {
@@ -607,6 +609,7 @@ fn main() -> Result<()> {
         host_settings,
         network_map,
         config.checks_enabled(),
+        config.wake_enabled(),
         config.collector_setting(),
         bmc_config,
         host_sources,
@@ -626,6 +629,7 @@ fn run_agent_with_shutdown_inner(
     host_settings: http::HostSettings,
     network_map: features::network_map::NetworkMapSettings,
     checks_enabled: bool,
+    wake_enabled: bool,
     collector: features::integrations::CollectorSetting,
     bmc_config: Option<features::bmc::BmcConfig>,
     host_sources: features::series::HostSources,
@@ -686,6 +690,15 @@ fn run_agent_with_shutdown_inner(
         Arc::clone(&stop),
     );
 
+    // Wake-on-LAN: on unless root turned it off or locked the host; its own
+    // threads and HTTP client too.
+    let wake = features::wake::Wake::start(
+        wake_enabled,
+        endpoint.clone(),
+        token.clone(),
+        Arc::clone(&stop),
+    );
+
     // Integrations (Phase 10): read once one is set up here, unless root set
     // CONNLOG_COLLECTOR=false; their own thread and HTTP client too.
     let integrations = features::integrations::Integrations::start(
@@ -717,6 +730,7 @@ fn run_agent_with_shutdown_inner(
     client.set_host_settings(host_settings);
     client.set_discovery(network_map.discovery);
     client.set_checks_enabled(checks_enabled);
+    client.set_wake_enabled(wake_enabled);
     client.set_collector(collector);
     let packaging = platform::Packaging::current();
     client.set_packaging(packaging);
@@ -1105,6 +1119,7 @@ fn run_agent_with_shutdown_inner(
                     response.connections,
                 );
                 checks.on_heartbeat(response.check_request, allow_private);
+                wake.on_heartbeat(response.wake_request);
                 integrations.on_heartbeat(response.integrations, response.device_names);
                 client.ask_system_ids(response.system_ids);
 
@@ -1990,6 +2005,7 @@ struct HeartbeatResult {
     sweep_request: Option<features::sweep::SweepRequest>,
     discovery: Option<features::discovery::DiscoveryLevel>,
     check_request: Option<features::checks::CheckRequest>,
+    wake_request: Option<features::wake::WakeRequest>,
     connections: bool,
     integrations: bool,
     device_names: bool,
@@ -2168,6 +2184,7 @@ fn send_heartbeat(
         sweep_request: response.sweep_request,
         discovery: response.discovery,
         check_request: response.check_request,
+        wake_request: response.wake_request,
         connections: response.connections,
         integrations: response.integrations,
         device_names: response.device_names,

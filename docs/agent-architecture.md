@@ -91,6 +91,9 @@ src/
     checks.rs              — Checks for devices without an agent (CONNLOG_CHECKS):
                               ping, TCP, HTTP(S), DNS within compiled-in caps;
                               own thread and HTTP client, X-Checks
+    wake.rs                — Wake-on-LAN (CONNLOG_ALLOW_WAKE, on unless false): the
+                              magic packet to each own subnet's broadcast, then a
+                              watch of the address; two threads, X-Wake
     network_map.rs         — Opt-in network map: CONNLOG_NETWORK_* settings,
                               the inventory schedule, the inventory and probe
                               threads (own HTTP clients), X-Network-Map
@@ -490,6 +493,7 @@ lives:
 | Quick actions | `ActionRunner::registry`: the empty registry, so an empty manifest is published and nothing is polled for; `ActionRunner::run` refuses again |
 | Discovery | `Config::discovery_ceiling` is `off` (`X-Discovery: off`) |
 | Checks | `Config::checks_enabled` is false (`X-Checks: disabled`) |
+| Wake-on-LAN | `Config::wake_enabled` is false (`X-Wake: disabled`), so no thread is started |
 
 The lock wins over every other line, and the daemon warns at startup which
 ones it is ignoring. It is reported as `X-Monitor-Only: enabled|disabled` on
