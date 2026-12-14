@@ -159,9 +159,9 @@ impl WakeRequest {
 /// The magic packet: six `ff`, then the MAC sixteen times.
 pub fn magic_packet(mac: &[u8; 6]) -> [u8; PACKET_LEN] {
     let mut packet = [0xffu8; PACKET_LEN];
-    for chunk in packet[6..].chunks_exact_mut(6) {
-        chunk.copy_from_slice(mac);
-    }
+    let (copies, rest) = packet[6..].as_chunks_mut::<6>();
+    debug_assert!(rest.is_empty());
+    copies.fill(*mac);
     packet
 }
 

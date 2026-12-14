@@ -1,0 +1,10 @@
+# The one Rust the agent is built with, by everyone: `pnpm agent:check` and
+# every job of the release workflow use this file, so a lint a newer Clippy
+# adds cannot first show up in a release (1.42.0 stopped that way,
+# 2026-12-14). It stays on the newest stable (owner, 2026-12-14):
+# scripts/toolchain-current.sh fails `pnpm agent:check` once a newer one is
+# out, and the change that moves this line fixes what the new Clippy finds.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

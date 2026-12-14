@@ -6,6 +6,15 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.42.1] — 2026-12-14
+
+### Fixed
+
+- The build under Rust 1.100's Clippy (`chunks_exact_to_as_chunks` in the
+  magic packet), which stopped the 1.42.0 release before anything was
+  published. 1.42.0 was never released: this is the first agent with
+  Wake-on-LAN.
+
 ## [1.42.0] — 2026-12-14
 
 ### Added
