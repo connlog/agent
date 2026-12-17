@@ -25,7 +25,7 @@ rustls = { version = "0.23", default-features = false, features = ["std", "ring"
 # SNMPv3 privacy (T10.3) is AES-128 in CFB mode (RFC 3826), which ring does
 # not offer. The RustCrypto block cipher and mode: pure Rust, no runtime,
 # no parser, a few tens of KB.
-aes = "0.8"
+aes = "0.9"
 cfb-mode = "0.8"
 # Arrow-key menus for `connlog-agent` run by hand in a terminal
 # (`features::menu`), and the hidden prompt for the BMC password
