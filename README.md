@@ -1,12 +1,21 @@
 # ConnLog Agent
 
-Lightweight Linux monitoring agent for [ConnLog](https://connlog.com). Collects CPU, memory, disk, and load metrics and sends them to the ConnLog platform via authenticated heartbeats.
+The agent for [ConnLog](https://connlog.com), hosted monitoring that tells you why a server went
+down. One static Rust binary per host, MIT-licensed, running as its own unprivileged user.
 
-Single static binary. One-command install. No runtime dependencies.
+Every heartbeat it sends CPU, memory, disk, load and uptime; once a minute, per-interface,
+per-mount and per-disk figures, temperatures, process, file-handle and TCP connection counts, ZFS
+pool health and failed systemd units. It keeps a 92 KB flight recorder of the last 24 hours on
+the host, so after an outage ConnLog can say whether the machine crashed or lost power, rebooted
+cleanly, or stayed up while the network was down. Everything else (hostname, crash reports,
+Docker containers, watched units, network discovery, checks, integrations, remote reboot) is off
+until root on the host turns it on; see [Environment variables](#environment-variables).
+Releases are signed with Ed25519 and the agent updates itself from them.
 
-> **Source:** [github.com/connlog/agent](https://github.com/connlog/agent)  
+> **Source:** published here from ConnLog's monorepo on each release; issues are welcome here.  
 > **Binary/service name:** `connlog-agent`  
-> **Supported platforms:** Linux x86_64 and Linux aarch64
+> **Runs on:** Linux x86_64 and aarch64 (systemd), FreeBSD amd64 with OPNsense and pfSense, Docker  
+> **Changes:** [CHANGELOG.md](CHANGELOG.md)
 
 ## Install
 
@@ -18,7 +27,7 @@ This detects your architecture, downloads the latest release from GitHub, checks
 
 The token goes in the environment rather than on the command line, so it never shows up in `ps` or `/proc/<pid>/cmdline` for other users on the host. `--token <TOKEN>` still works for older scripts. To review the script first, download it and run it with `sh install.sh`; `--version vX.Y.Z` installs a specific release.
 
-The installer itself lives in the platform repository (`connlog-platform/public/install.sh`) and is served at `https://get.connlog.com` (and `https://connlog.com/install.sh`).
+The installer is served at `https://get.connlog.com` (and `https://connlog.com/install.sh`); download it and read it before you run it.
 
 Get your token from the [ConnLog dashboard](https://connlog.com) under **Servers → Add server**.
 
@@ -28,6 +37,8 @@ Get your token from the [ConnLog dashboard](https://connlog.com) under **Servers
 | ----- | ------------ | ----------------------------------- |
 | Linux | x86_64       | `connlog-agent-vX.Y.Z-linux-x86_64`  |
 | Linux | aarch64      | `connlog-agent-vX.Y.Z-linux-aarch64` |
+| FreeBSD (OPNsense, pfSense) | amd64 | `connlog-agent-vX.Y.Z-freebsd-x86_64.pkg` |
+| Docker | amd64, arm64 | `ghcr.io/connlog/agent:X.Y.Z` |
 
 Each raw binary ships with a `.sha256` checksum and a `.sig` (Ed25519 over the SHA-256 digest). Tarballs of the same binaries are published with a `.sha256` for convenience.
 
@@ -78,7 +89,7 @@ readable by the agent's user only.
 On a firewall (amd64), as root in its shell:
 
 ```sh
-fetch -o - https://get.connlog.com | CONNLOG_TOKEN=<TOKEN> sh -s -- --install --map-network
+fetch -o - https://get.connlog.com | env CONNLOG_TOKEN=<TOKEN> sh -s -- --install --map-network
 ```
 
 The installer verifies the signed package (`connlog-agent-vX.Y.Z-freebsd-x86_64.pkg`, SHA-256 and
@@ -116,8 +127,8 @@ On FreeBSD and OPNsense, `fetch(1)` reads `HTTP_PROXY` for both schemes; the age
 `HTTPS_PROXY` from `/usr/local/etc/connlog/agent.conf` (no quotes there):
 
 ```sh
-HTTP_PROXY=http://proxy.lan:3128 fetch -o - https://get.connlog.com \
-  | HTTP_PROXY=http://proxy.lan:3128 HTTPS_PROXY=http://proxy.lan:3128 CONNLOG_TOKEN=<TOKEN> sh -s -- --install
+env HTTP_PROXY=http://proxy.lan:3128 fetch -o - https://get.connlog.com \
+  | env HTTP_PROXY=http://proxy.lan:3128 HTTPS_PROXY=http://proxy.lan:3128 CONNLOG_TOKEN=<TOKEN> sh -s -- --install
 echo 'HTTPS_PROXY=http://proxy.lan:3128' >> /usr/local/etc/connlog/agent.conf
 service connlog_agent restart
 ```
@@ -128,7 +139,8 @@ A reinstall keeps the line. What the proxy must allow, all on port 443:
 
 | Host | When |
 | --- | --- |
-| `connlog.com` | always: reports, config, updates |
+| `connlog.com`, `ingest.connlog.com` | always: heartbeats go to the second, reports, config and updates to the first |
+| `get.connlog.com` | the installer script |
 | `github.com`, `api.github.com`, `objects.githubusercontent.com` | the installer only, for the signed release |
 
 Things to know:

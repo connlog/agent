@@ -367,6 +367,19 @@ fn main() -> Result<()> {
                 );
             }
             AgentCommand::Uninstall => return install::uninstall(),
+            AgentCommand::NotifyUninstall => {
+                let conf = install::conf::Host::current().and_then(|host| host.read());
+                let settings = features::uninstall_notice::settings_from_conf(
+                    conf.as_deref(),
+                    DEFAULT_ENDPOINT,
+                );
+                let told = features::uninstall_notice::tell(
+                    &settings,
+                    features::uninstall_notice::Source::Package,
+                );
+                println!("{}", told.line());
+                return Ok(());
+            }
             AgentCommand::Completions { shell } => {
                 install::completions::print(shell);
                 return Ok(());

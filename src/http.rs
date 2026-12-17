@@ -1234,6 +1234,30 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Tell the platform root is removing the agent here
+    /// (`features::uninstall_notice`, 1.43+). 410 is a server the platform
+    /// already has as Uninstalled.
+    pub fn send_uninstall_notice(
+        &self,
+        notice: &crate::features::uninstall_notice::UninstallNotice,
+    ) -> Result<(), ApiError> {
+        let response = self
+            .upload_request("/api/agents/uninstall", "application/json")
+            .json(notice)
+            .send()
+            .context("Failed to reach ConnLog")?;
+        match response.status().as_u16() {
+            200..=299 => Ok(()),
+            401 => Err(ApiError::Unauthorized),
+            410 => Err(ApiError::Decommissioned),
+            423 => Err(ApiError::Disabled),
+            status => Err(ApiError::HttpError {
+                status,
+                message: error_body_excerpt(response),
+            }),
+        }
+    }
+
     /// Post the agent's own panic report (`features::panic_report`, Q.5).
     /// A 429 is `RateLimited` and a 5xx an `HttpError`: the caller keeps the
     /// report for both, and forgets it once the platform has answered.

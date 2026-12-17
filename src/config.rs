@@ -573,6 +573,13 @@ pub enum AgentCommand {
     /// Uninstall the agent
     Uninstall,
 
+    /// Tell ConnLog the agent is being removed, then exit
+    #[command(
+        hide = true,
+        long_about = "Tell ConnLog that root is removing the agent from this host, so the server shows as Uninstalled instead of going down and alerting. Reads the token from agent.conf.\n\nThe FreeBSD package's deinstall script runs this when the package is deleted (not upgraded). `connlog-agent uninstall` does it itself. It never fails: what happened is printed."
+    )]
+    NotifyUninstall,
+
     /// Fetch and print platform config, then exit
     #[command(
         hide = true,

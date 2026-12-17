@@ -371,23 +371,38 @@ pub fn uninstall() -> Result<()> {
         .status();
     println!("  Disabled service");
 
-    // 3. Remove systemd service file
+    // 3. Tell ConnLog, so the server shows as Uninstalled instead of down
+    // and alerting: after the stop (a heartbeat after the notice would read
+    // as a reinstall) and before the config goes (it holds the token).
+    // Best-effort: the removal goes on whatever the answer.
+    let conf = read_agent_conf();
+    let settings = crate::features::uninstall_notice::settings_from_conf(
+        conf.as_deref(),
+        crate::defaults::DEFAULT_ENDPOINT,
+    );
+    let told = crate::features::uninstall_notice::tell(
+        &settings,
+        crate::features::uninstall_notice::Source::Command,
+    );
+    println!("{}", told.line());
+
+    // 4. Remove systemd service file
     let _ = fs::remove_file("/etc/systemd/system/connlog-agent.service");
     println!("  Removed service file");
 
-    // 4. Reload systemd (forgets the unit)
+    // 5. Reload systemd (forgets the unit)
     let _ = system_command("systemctl").arg("daemon-reload").status();
     println!("  Reloaded systemd");
 
-    // 5. Remove config (includes token - security critical)
+    // 6. Remove config (includes token - security critical)
     let _ = fs::remove_dir_all("/etc/connlog");
     println!("  Removed /etc/connlog");
 
-    // 6. Remove local diagnostics (heartbeat telemetry, update notes)
+    // 7. Remove local diagnostics (heartbeat telemetry, update notes)
     let _ = fs::remove_dir_all(STATE_DIR);
     println!("  Removed {}", STATE_DIR);
 
-    // 7. Remove binary LAST (we're running from it), plus any swap leftovers
+    // 8. Remove binary LAST (we're running from it), plus any swap leftovers
     let _ = fs::remove_file("/usr/local/bin/connlog-agent.old");
     let _ = fs::remove_file("/usr/local/bin/connlog-agent.new");
     let _ = fs::remove_file("/usr/local/bin/connlog-agent");

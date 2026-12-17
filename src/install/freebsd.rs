@@ -20,6 +20,8 @@ pub const SERVICE_GROUP: &str = "connlog";
 const RC_SCRIPT: &str = include_str!("../../packaging/freebsd/connlog_agent");
 #[cfg(test)]
 const POST_INSTALL: &str = include_str!("../../packaging/freebsd/post-install.sh");
+#[cfg(test)]
+const PRE_DEINSTALL: &str = include_str!("../../packaging/freebsd/pre-deinstall.sh");
 
 #[cfg(test)]
 mod tests {
@@ -32,6 +34,20 @@ mod tests {
         assert!(RC_SCRIPT.contains(": ${connlog_agent_user:=\"connlog\"}"));
         assert!(POST_INSTALL.contains(&format!("-m 0750 {INTEGRATIONS_DIR}")));
         assert!(POST_INSTALL.contains(&format!("pw useradd {SERVICE_GROUP}")));
+    }
+
+    /// A deletion tells ConnLog, after the stop; an upgrade (which runs the
+    /// old package's pre-deinstall too, with PKG_UPGRADE set) does not, or
+    /// every update would show the server as uninstalled.
+    #[test]
+    fn a_deletion_tells_connlog_and_an_upgrade_does_not() {
+        let stop = PRE_DEINSTALL.find("service connlog_agent onestop").unwrap();
+        let notify = PRE_DEINSTALL
+            .find("/usr/local/bin/connlog-agent notify-uninstall || true")
+            .unwrap();
+        assert!(stop < notify);
+        assert!(PRE_DEINSTALL.contains("if [ -z \"${PKG_UPGRADE}\" ]"));
+        assert!(PRE_DEINSTALL.trim_end().ends_with("exit 0"));
     }
 
     /// The rc.d script takes `CONNLOG_` lines and the two standard proxy

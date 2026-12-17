@@ -340,7 +340,16 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           set -e
+          # What changed comes first: the site's "Changelog" opens these
+          # pages. A version with no CHANGELOG.md section still releases.
+          CHANGES=$(.github/scripts/changelog-section.sh "$VERSION")
+          if [ -z "$CHANGES" ]; then
+            echo "::warning::CHANGELOG.md has no section for $VERSION"
+            CHANGES="See [CHANGELOG.md](https://github.com/connlog/agent/blob/canary/CHANGELOG.md)."
+          fi
           NOTES="## ConnLog Agent ${VERSION}
+
+          ${CHANGES}
 
           ### Installation
           \`\`\`bash

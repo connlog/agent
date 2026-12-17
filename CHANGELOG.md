@@ -6,6 +6,21 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.43.0] — 2026-12-17
+
+### Added
+
+- **An uninstall on the host tells ConnLog.** `connlog-agent uninstall` (and
+  the menu's Uninstall) stops the service, then posts
+  `POST /api/agents/uninstall` (`{"version":1,"source":"command"}`, with the
+  token and `X-Machine-Id`) before it removes the settings, so the server
+  shows as Uninstalled instead of going down and alerting. The FreeBSD
+  package's pre-deinstall does the same through the hidden
+  `connlog-agent notify-uninstall` (`source: "package"`) when the package is
+  deleted, not when it is upgraded (`PKG_UPGRADE`). Best-effort: no token, no
+  network or a refusal is printed, with what to do in the console instead,
+  and the removal goes on. The console's remote uninstall sends nothing.
+
 ## [1.42.1] — 2026-12-14
 
 ### Fixed

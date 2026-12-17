@@ -451,10 +451,21 @@ service cannot write the file (`ProtectSystem=strict`, 0600 root-only).
 Reverse order, most critical last:
 1. `systemctl stop` → prevents resurrection
 2. `systemctl disable`
-3. Remove service file
-4. `systemctl daemon-reload`
-5. Remove `/etc/connlog/` (includes token — security-critical)
-6. Remove `/usr/local/bin/connlog-agent` **last** (we are running from it)
+3. Tell ConnLog (`features::uninstall_notice`, 1.43+): `POST /api/agents/uninstall`
+   with the token from `agent.conf`, so the server becomes Uninstalled instead of
+   down and alerting. After the stop (a heartbeat after the notice would read as a
+   reinstall), before the config goes (it holds the token). Best-effort: the answer
+   is printed and the removal goes on.
+4. Remove service file
+5. `systemctl daemon-reload`
+6. Remove `/etc/connlog/` (includes token — security-critical)
+7. Remove `/usr/local/bin/connlog-agent` **last** (we are running from it)
+
+On FreeBSD the package's pre-deinstall stops the service and runs the hidden
+`connlog-agent notify-uninstall` (step 3, `source: "package"`) when the package is
+deleted; an upgrade runs the old package's pre-deinstall too, with `PKG_UPGRADE`
+set, and sends nothing. The console's remote uninstall (below) sends nothing:
+the platform asked for it.
 
 The system user `connlog-agent` is deliberately preserved. Removing a user
 that may own files elsewhere is a destructive irreversible action; operators

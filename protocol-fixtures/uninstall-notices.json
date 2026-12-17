@@ -1,0 +1,16 @@
+{
+  "description": "An agent's word that root is removing it from its host, as it posts it to POST /api/agents/uninstall (agent 1.43+) before its files go. source is `command` for `connlog-agent uninstall`, `package` for the FreeBSD package's deletion. The agent's half is uninstall_notice.rs's tests (it encodes each of `encodes` exactly); the platform's is uninstall.test.ts.",
+  "encodes": [
+    { "source": "command", "upload": { "version": 1, "source": "command" } },
+    { "source": "package", "upload": { "version": 1, "source": "package" } }
+  ],
+  "invalid": [
+    { "description": "Not an object.", "upload": "command" },
+    {
+      "description": "A version this platform does not know.",
+      "upload": { "version": 2, "source": "command" }
+    },
+    { "description": "No source.", "upload": { "version": 1 } },
+    { "description": "A source nobody sends.", "upload": { "version": 1, "source": "docker" } }
+  ]
+}
