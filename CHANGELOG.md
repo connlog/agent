@@ -6,6 +6,32 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.46.0] — Unreleased
+
+### Added
+
+- **The security report (`POST /api/agents/security`).** Every 15 minutes,
+  sent when it changed and at least daily: the TCP and UDP ports listening
+  on every address or a public one (never the program behind them), each
+  security update apt would install with the versions it moves between and
+  its source package, the running and newest installed kernel, and whether a
+  reboot is asked for. All read without privilege. On by default;
+  `CONNLOG_SECURITY=false` (`config set security=off`) turns it off. It is
+  reporting only, so monitor only leaves it on.
+- **Root's security checks (`connlog-agent-security.timer`).** Like SMART's,
+  a root oneshot every 15 minutes, added by `install` only, off for good with
+  `systemctl mask`. It reads sshd's effective settings, the firewall, whether
+  security updates install by themselves and whether the clock is
+  synchronised; fingerprints of every `authorized_keys` key and hashes of
+  users, sudo members, sudoers, sshd's configuration, cron, systemd units
+  under `/etc` and `/usr/local`, `/etc/ld.so.preload` and set-uid programs,
+  never their content or a key's comment; SSH login counts from the journal,
+  each accepted login's user and method, and its source as a keyed hash
+  whose key never leaves the host (`CONNLOG_SHARE_LOGIN_SOURCES=true` sends
+  the address); and whether fail2ban or CrowdSec run and how many addresses
+  they ban. It writes one file the agent sends with its report. With the
+  security setting off it reads and keeps nothing.
+
 ## [1.45.1] — Unreleased
 
 ### Fixed

@@ -239,6 +239,33 @@ pub struct Config {
     )]
     pub allow_wake: Option<bool>,
 
+    /// Whether this host sends the security report (CONNLOG_SECURITY,
+    /// `features::security`). Unset is on: only false turns it off. Reporting
+    /// only, so monitor only leaves it as set.
+    #[arg(
+        long = "security",
+        env = "CONNLOG_SECURITY",
+        action = clap::ArgAction::Set,
+        value_parser = clap::builder::BoolishValueParser::new(),
+        global = true,
+        hide = true
+    )]
+    pub security: Option<bool>,
+
+    /// Opt-in: send a login's source address as it is, not as a keyed hash
+    /// (CONNLOG_SHARE_LOGIN_SOURCES). Off by default: an address is personal
+    /// data.
+    #[arg(
+        long = "share-login-sources",
+        env = "CONNLOG_SHARE_LOGIN_SOURCES",
+        default_value_t = false,
+        action = clap::ArgAction::Set,
+        value_parser = clap::builder::BoolishValueParser::new(),
+        global = true,
+        hide = true
+    )]
+    pub share_login_sources: bool,
+
     /// Whether this host is a collector (CONNLOG_COLLECTOR): it reads the
     /// integrations in /etc/connlog/integrations.d and reports them. Unset,
     /// it is one while an integration is set up there; true or false is
@@ -529,6 +556,11 @@ pub enum AgentCommand {
     /// by connlog-agent-smart.timer)
     #[command(hide = true)]
     CollectSmart,
+
+    /// Save the security checks, fingerprints and login counts for the
+    /// service account (root; run by connlog-agent-security.timer)
+    #[command(hide = true)]
+    CollectSecurity,
 
     /// Manage local dashboard actions
     #[command(
@@ -1027,6 +1059,8 @@ impl fmt::Debug for Config {
             .field("bmc_insecure_tls", &self.bmc_insecure_tls)
             .field("allow_remote_reboot", &self.allow_remote_reboot)
             .field("share_postmortem", &self.share_postmortem)
+            .field("security", &self.security)
+            .field("share_login_sources", &self.share_login_sources)
             .field("hold_updates", &self.hold_updates)
             .field("monitor_only", &self.monitor_only)
             .field("enable_remote_reboot", &self.enable_remote_reboot)
@@ -1107,6 +1141,11 @@ impl Config {
 
     /// Whether the running agent sends wake packets: unless root wrote
     /// false, or locked the host monitor only.
+    /// Whether the security report is sent: on unless root wrote false.
+    pub fn security_enabled(&self) -> bool {
+        self.security != Some(false)
+    }
+
     pub fn wake_enabled(&self) -> bool {
         self.allow_wake != Some(false) && !self.monitor_only()
     }

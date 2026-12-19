@@ -671,6 +671,42 @@ A collector's Redfish integration (`features/integrations/redfish.rs`) walks
 the BMC with the on-host poller's own walk (`bmc::walk`), so a part's key is
 the same either way, and sends the managed computer's hashes beside it.
 
+### Security report (E.1, E.2)
+
+What is exposed on the host and what changed on it (`features/security/`).
+Two halves, as SMART's: the agent reads what any user may, root's timer
+the rest, and only fingerprints, counts and pass or fail answers cross.
+
+```
+connlog-agent-security.timer (every 15 min) → connlog-agent-security.service
+    (root oneshot, AF_UNIX + AF_NETLINK only, ProtectHome=read-only,
+     writes /var/lib/connlog and its own StateDirectory /var/lib/connlog-security)
+  ├─ sshd -T, nft list ruleset | iptables-save, apt-config dump, timedatectl
+  ├─ /etc/passwd, /etc/group, sudoers(.d), ~/.ssh/authorized_keys of login users,
+  │    sshd_config(.d), cron, /etc/systemd/system, /usr/local/lib/systemd/system,
+  │    /etc/ld.so.preload, set-uid files in the program and world-writable dirs
+  │    → (kind, id, short hash); keys by OpenSSH fingerprint, never a comment
+  ├─ journalctl -o cat --cursor-file … _COMM=sshd + _COMM=sshd-session
+  │    → counts; accepted logins' user, method, HMAC(salt, source) unless
+  │      CONNLOG_SHARE_LOGIN_SOURCES=true; the salt is root's alone
+  ├─ fail2ban-client status, cscli decisions list -o json
+  └─ write <state dir>/security.json, owned like the directory
+daemon thread "security" (own ApiClient), 90 s after start, then every 15 min:
+  ├─ /proc/net/{tcp,tcp6,udp,udp6}: listeners on every or a public address
+  ├─ apt-get -s dist-upgrade (asked again when dpkg or the lists change, or 6 h)
+  │    → security updates; dpkg-query for their source package
+  ├─ /proc/sys/kernel/osrelease, /boot/vmlinuz-*, /var/run/reboot-required
+  ├─ security.json when younger than an hour
+  └─ POST /api/agents/security (application/vnd.connlog.security.v1+json,
+       bearer, X-Machine-Id), on the network inventory's schedule: when the
+       report (its times aside) differs from the last one taken, at least
+       daily, never twice in a minute; above 256 KiB root's items are cut
+       from the end and `items_cut` says so
+```
+
+`CONNLOG_SECURITY=false` starts no thread, and `install` adds no timer.
+Held to `fixtures/security-reports.json`.
+
 ## Extended metrics
 
 Named series beyond the heartbeat's four numbers (docs/roadmap/metrics.md,

@@ -50,18 +50,31 @@ pub(super) fn pending_in(simulation: &str) -> Pending {
     pending
 }
 
-fn ask_apt() -> Option<Pending> {
+/// What `apt-get -s dist-upgrade` answers; none without apt. The security
+/// report reads the same answer for the updates themselves.
+pub(crate) fn ask_apt_simulation() -> Option<String> {
+    if !Path::new(APT_GET).exists() {
+        return None;
+    }
     crate::features::command::output_within(
         APT_GET,
         &["-o", "Debug::NoLocking=1", "-s", "-qq", "dist-upgrade"],
         TIMEOUT,
         MAX_ANSWER_BYTES,
     )
-    .map(|out| pending_in(&out))
+}
+
+fn ask_apt() -> Option<Pending> {
+    ask_apt_simulation().map(|out| pending_in(&out))
 }
 
 fn modified(path: &str) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// When what apt reads last changed: a different answer means ask again.
+pub(crate) fn watched_stamps() -> [Option<SystemTime>; 2] {
+    WATCHED.map(modified)
 }
 
 /// The upkeep source: the last answer, and what it was read from.
@@ -76,7 +89,7 @@ impl Upkeep {
     /// This minute's count: the last one while nothing it read changed and
     /// it is younger than `REFRESH`, else apt's answer now.
     fn pending(&mut self, now: Instant) -> Option<Pending> {
-        let stamps = WATCHED.map(modified);
+        let stamps = watched_stamps();
         if let Some((at, read, pending)) = self.last {
             if read == stamps && now.duration_since(at) < REFRESH {
                 return pending;

@@ -159,6 +159,22 @@ pub const SETTINGS: &[Setting] = &[
         sends: "When a Member wakes a machine in ConnLog: its magic packet (102 bytes, UDP port 9) to the broadcast address of each of this host's IPv4 subnets, and, given its address, an echo and handshakes to it for up to 5 minutes to see it come up. Nothing else is sent.",
     },
     Setting {
+        name: "security",
+        key: crate::features::security::CONF_SECURITY,
+        kind: Kind::Switch { strict: true, default_on: true },
+        title: "Security report",
+        about: "Report what is exposed and what changed: open ports, security updates, hardening, SSH keys, sudo, logins",
+        sends: "Every 15 minutes: ports open on public addresses (never the program), the security updates waiting, the kernel, and from root's timer the hardening checks, fingerprints of SSH keys and hashes of sudoers, cron and units (never their content), login counts, and fail2ban or CrowdSec status.",
+    },
+    Setting {
+        name: "login-sources",
+        key: crate::features::security::CONF_SHARE_LOGIN_SOURCES,
+        kind: Kind::Switch { strict: true, default_on: false },
+        title: "Login source addresses",
+        about: "Send where SSH logins come from as addresses, not as a code",
+        sends: "Each accepted SSH login's source address, as it is. Without it the address leaves this host only as a code that cannot be turned back into an address.",
+    },
+    Setting {
         name: "collector",
         key: CONF_COLLECTOR,
         kind: Kind::Switch { strict: true, default_on: false },

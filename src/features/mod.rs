@@ -32,6 +32,7 @@ pub mod quick_actions;
 pub mod reachability;
 pub mod remote_reboot;
 pub mod routing;
+pub mod security;
 pub mod series;
 pub mod settings;
 pub mod smart;

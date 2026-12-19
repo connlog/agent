@@ -48,7 +48,7 @@ mod process_groups;
 mod procs;
 mod temp;
 mod units;
-mod upkeep;
+pub(crate) mod upkeep;
 mod zfs;
 
 pub use units::{parse_watched, watched_of, CONF_WATCH_UNITS};

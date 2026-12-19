@@ -447,6 +447,14 @@ fn main() -> Result<()> {
             }
             AgentCommand::CollectSystemId => return features::system_id::run_collect(),
             AgentCommand::CollectSmart => return features::smart::run_collect(),
+            AgentCommand::CollectSecurity => {
+                // Turned off with `config set security=false`: the timer
+                // stays installed but reads and keeps nothing.
+                if !config.security_enabled() {
+                    return Ok(());
+                }
+                return features::security::root::run_collect(config.share_login_sources);
+            }
             AgentCommand::CheckConfig => {
                 let token = config
                     .token
@@ -627,6 +635,9 @@ fn main() -> Result<()> {
         config.collector_setting(),
         bmc_config,
         host_sources,
+        features::security::SecuritySettings {
+            enabled: config.security_enabled(),
+        },
         stop,
     )
 }
@@ -647,6 +658,7 @@ fn run_agent_with_shutdown_inner(
     collector: features::integrations::CollectorSetting,
     bmc_config: Option<features::bmc::BmcConfig>,
     host_sources: features::series::HostSources,
+    security: features::security::SecuritySettings,
     stop: Arc<AtomicBool>,
 ) -> Result<()> {
     info!("ConnLog Agent v{} starting", AGENT_VERSION);
@@ -694,6 +706,11 @@ fn run_agent_with_shutdown_inner(
         token.clone(),
         expose_system_info,
     );
+
+    // The security report (E.1, E.2): on unless CONNLOG_SECURITY=false;
+    // its own thread and HTTP client, like the BMC poller.
+    let _security =
+        features::security::spawn(security, endpoint.clone(), token.clone(), Arc::clone(&stop));
 
     // The network map: inert unless CONNLOG_NETWORK_MAP=true. Its own
     // thread and HTTP client, like the BMC poller, so an inventory or probe

@@ -69,6 +69,67 @@ RandomizedDelaySec=2min
 WantedBy=timers.target
 "#;
 
+/// The security report's root half (E.2): the hardening checks,
+/// persistence fingerprints, login counts and defenders, which the
+/// unprivileged agent cannot read. Like SMART's, its own unit so the agent's
+/// service keeps an empty capability set; `systemctl mask
+/// connlog-agent-security.timer` turns it off for good.
+pub const SECURITY_SERVICE_PATH: &str = "/etc/systemd/system/connlog-agent-security.service";
+pub const SECURITY_TIMER_PATH: &str = "/etc/systemd/system/connlog-agent-security.timer";
+
+pub const SECURITY_SERVICE: &str = r#"[Unit]
+Description=ConnLog: save security checks and change fingerprints for the agent
+Documentation=https://connlog.com/docs/agent#security
+ConditionPathIsDirectory=/var/lib/connlog
+
+[Service]
+Type=oneshot
+# Root, to read what the service account may not: sshd's effective settings,
+# the firewall's rules, sudoers, every authorized_keys and the login journal.
+# It writes one file into /var/lib/connlog and keeps its salt and journal
+# cursor in its own state directory; nothing else is writable. It reads the
+# host's real network namespace (the firewall), so no PrivateNetwork; its
+# sockets are local ones only. /tmp is the host's, to find set-uid files there.
+ExecStart=/usr/local/bin/connlog-agent collect-security
+StateDirectory=connlog-security
+StateDirectoryMode=0700
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=5min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/connlog
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_NET_ADMIN CAP_CHOWN
+UMask=0077
+"#;
+
+pub const SECURITY_TIMER: &str = r#"[Unit]
+Description=ConnLog: read security checks every 15 minutes
+Documentation=https://connlog.com/docs/agent#security
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target
+"#;
+
 pub const SYSTEMD_SERVICE: &str = r#"[Unit]
 Description=ConnLog Monitoring Agent
 After=network-online.target
@@ -401,8 +462,10 @@ pub fn install(
     enable_service()?;
     start_service()?;
 
-    // SMART disk health: never a reason to fail the install.
+    // SMART disk health and the security checks: never a reason to fail
+    // the install.
     install_smart_timer();
+    install_security_timer();
 
     println!("\n✓ ConnLog agent installed successfully!");
     println!("\nService status:");
@@ -455,6 +518,12 @@ pub fn uninstall() -> Result<()> {
         .status();
     let _ = fs::remove_file(SMART_TIMER_PATH);
     let _ = fs::remove_file(SMART_SERVICE_PATH);
+    let _ = system_command("systemctl")
+        .args(["disable", "--now", "connlog-agent-security.timer"])
+        .status();
+    let _ = fs::remove_file(SECURITY_TIMER_PATH);
+    let _ = fs::remove_file(SECURITY_SERVICE_PATH);
+    let _ = fs::remove_dir_all(crate::features::security::root::ROOT_STATE_DIR);
     let _ = fs::remove_file("/etc/systemd/system/connlog-agent.service");
     println!("  Removed service file");
 
@@ -547,6 +616,10 @@ pub fn refresh_service(restart: bool) -> Result<()> {
     if Path::new(SMART_TIMER_PATH).exists() {
         write_service_atomically(Path::new(SMART_SERVICE_PATH), SMART_SERVICE)?;
         write_service_atomically(Path::new(SMART_TIMER_PATH), SMART_TIMER)?;
+    }
+    if Path::new(SECURITY_TIMER_PATH).exists() {
+        write_service_atomically(Path::new(SECURITY_SERVICE_PATH), SECURITY_SERVICE)?;
+        write_service_atomically(Path::new(SECURITY_TIMER_PATH), SECURITY_TIMER)?;
     }
     run_systemctl(&["daemon-reload"]).context("Failed to reload systemd after service refresh")?;
     println!("  Refreshed {}", SYSTEMD_SERVICE_PATH);
@@ -1112,6 +1185,34 @@ fn install_smart_timer() {
             "  SMART disk health waits for smartctl (install smartmontools to read the drives)"
         );
     }
+}
+
+/// Write and start the security timer. A masked timer stays masked; so does
+/// a host where root wrote `CONNLOG_SECURITY=false`, which gets no timer.
+fn install_security_timer() {
+    let off = crate::install::conf::Host::current()
+        .and_then(|host| host.read())
+        .and_then(|conf| conf_value(&conf, crate::features::security::CONF_SECURITY))
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("false"));
+    if off {
+        println!("  Security report off (CONNLOG_SECURITY=false)");
+        return;
+    }
+    let written = write_service_atomically(Path::new(SECURITY_SERVICE_PATH), SECURITY_SERVICE)
+        .and_then(|()| write_service_atomically(Path::new(SECURITY_TIMER_PATH), SECURITY_TIMER))
+        .and_then(|()| run_systemctl(&["daemon-reload"]));
+    if let Err(e) = written {
+        println!("  Security checks not set up: {e:#}");
+        return;
+    }
+    if run_systemctl(&["enable", "--now", "connlog-agent-security.timer"]).is_err() {
+        println!("  Security checks off (connlog-agent-security.timer is masked)");
+        return;
+    }
+    let _ = system_command("systemctl")
+        .args(["start", "--no-block", "connlog-agent-security.service"])
+        .status();
+    println!("  Security checks on (to turn them off: sudo systemctl mask --now connlog-agent-security.timer)");
 }
 
 fn enable_service() -> Result<()> {
@@ -1787,6 +1888,20 @@ mod tests {
         // Never the agent's settings: they hold the token.
         assert!(!SMART_SERVICE.contains("EnvironmentFile"));
         assert!(SMART_TIMER.contains("OnUnitActiveSec=30min"));
+    }
+
+    #[test]
+    fn the_security_unit_runs_root_s_half_with_local_sockets_only() {
+        assert!(
+            SECURITY_SERVICE.contains("ExecStart=/usr/local/bin/connlog-agent collect-security\n")
+        );
+        assert!(SECURITY_SERVICE.contains("RestrictAddressFamilies=AF_UNIX AF_NETLINK\n"));
+        assert!(SECURITY_SERVICE.contains("ReadWritePaths=/var/lib/connlog\n"));
+        assert!(SECURITY_SERVICE.contains("ProtectHome=read-only"));
+        assert!(SECURITY_SERVICE.contains("StateDirectory=connlog-security\n"));
+        assert!(SECURITY_SERVICE.contains("NoNewPrivileges=yes"));
+        assert!(!SECURITY_SERVICE.contains("EnvironmentFile"));
+        assert!(SECURITY_TIMER.contains("OnUnitActiveSec=15min"));
     }
 
     #[test]

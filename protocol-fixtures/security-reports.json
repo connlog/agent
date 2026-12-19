@@ -1,0 +1,145 @@
+{
+  "description": "The security report an agent posts to POST /api/agents/security (agent 1.46+), application/vnd.connlog.security.v1+json, with the bearer token and X-Machine-Id. `valid` are reports exactly as an agent writes them; the platform reads each unchanged. `invalid` are uploads the platform refuses whole (422). `root` is null on a host without root's timer; `updates` and `kernel` null where there is no apt or no /proc.",
+  "path": "/api/agents/security",
+  "content_type": "application/vnd.connlog.security.v1+json",
+  "limits": {
+    "max_body_bytes": 262144,
+    "max_listeners": 256,
+    "max_updates": 512,
+    "max_items": 2048,
+    "max_accepted": 64,
+    "max_defenders": 8,
+    "max_text": 256
+  },
+  "valid": [
+    {
+      "collected_at": 1766180400,
+      "listeners": [
+        { "proto": "tcp", "port": 22, "scope": "wildcard" },
+        { "proto": "tcp", "port": 443, "scope": "public" },
+        { "proto": "udp", "port": 51820, "scope": "wildcard" }
+      ],
+      "updates": [
+        {
+          "package": "libssl3",
+          "installed": "3.0.11-1~deb12u2",
+          "candidate": "3.0.15-1~deb12u1",
+          "source": "openssl",
+          "source_version": "3.0.11-1~deb12u2"
+        },
+        {
+          "package": "openssh-server",
+          "installed": "1:9.2p1-2+deb12u3",
+          "candidate": "1:9.2p1-2+deb12u5",
+          "source": null,
+          "source_version": null
+        }
+      ],
+      "kernel": { "running": "6.1.0-27-amd64", "newest": "6.1.0-28-amd64" },
+      "reboot_required": true,
+      "root": {
+        "collected_at": 1766180340,
+        "checks": {
+          "firewall": true,
+          "ssh_password_login_off": false,
+          "ssh_root_key_only": true,
+          "auto_updates": true,
+          "time_sync": null
+        },
+        "defenders": [{ "name": "fail2ban", "active": true, "banned": 3 }],
+        "items": [
+          { "kind": "user", "id": "root", "hash": "5d41402abc4b2a76b9719d911017c592" },
+          {
+            "kind": "ssh_key",
+            "id": "root:SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU",
+            "hash": "e3b0c44298fc1c149afbf4c8996fb924"
+          },
+          { "kind": "admin", "id": "sudo:martijn", "hash": "" },
+          {
+            "kind": "unit",
+            "id": "/etc/systemd/system/multi-user.target.wants/nginx.service",
+            "hash": "aab3238922bcc25a6f606eb525ffdc56"
+          },
+          { "kind": "suid", "id": "/usr/bin/sudo", "hash": "" }
+        ],
+        "items_cut": false,
+        "logins": {
+          "from": 1766179440,
+          "to": 1766180340,
+          "failed": 214,
+          "invalid_users": 180,
+          "failed_sources": 9,
+          "accepted": [{ "user": "root", "method": "publickey", "source": "h:9f86d081884c7d65" }],
+          "accepted_cut": false,
+          "truncated": false
+        }
+      }
+    },
+    {
+      "collected_at": 1766180400,
+      "listeners": [],
+      "updates": null,
+      "kernel": null,
+      "reboot_required": null,
+      "root": null
+    }
+  ],
+  "invalid": [
+    {
+      "description": "a port out of range",
+      "upload": {
+        "collected_at": 1766180400,
+        "listeners": [{ "proto": "tcp", "port": 70000, "scope": "wildcard" }],
+        "updates": null,
+        "kernel": null,
+        "reboot_required": null,
+        "root": null
+      }
+    },
+    {
+      "description": "a scope the platform does not know",
+      "upload": {
+        "collected_at": 1766180400,
+        "listeners": [{ "proto": "tcp", "port": 22, "scope": "private" }],
+        "updates": null,
+        "kernel": null,
+        "reboot_required": null,
+        "root": null
+      }
+    },
+    {
+      "description": "an item kind the platform does not know",
+      "upload": {
+        "collected_at": 1766180400,
+        "listeners": [],
+        "updates": null,
+        "kernel": null,
+        "reboot_required": null,
+        "root": {
+          "collected_at": 1766180340,
+          "checks": {
+            "firewall": null,
+            "ssh_password_login_off": null,
+            "ssh_root_key_only": null,
+            "auto_updates": null,
+            "time_sync": null
+          },
+          "defenders": [],
+          "items": [{ "kind": "file_content", "id": "/etc/shadow", "hash": "" }],
+          "items_cut": false,
+          "logins": null
+        }
+      }
+    },
+    {
+      "description": "no collection time",
+      "upload": {
+        "listeners": [],
+        "updates": null,
+        "kernel": null,
+        "reboot_required": null,
+        "root": null
+      }
+    }
+  ]
+}
