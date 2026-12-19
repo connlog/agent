@@ -29,6 +29,10 @@
     { "name": "systemd.failed_units", "labels": [], "unit": "count" },
     { "name": "systemd.unit_failed", "labels": ["unit"], "unit": "flag", "max": 20 },
     { "name": "zfs.pool_health", "labels": ["pool"], "unit": "state", "max": 4 },
+    { "name": "md.array_health", "labels": ["array"], "unit": "state", "max": 4 },
+    { "name": "system.reboot_required", "labels": [], "unit": "flag" },
+    { "name": "updates.pending", "labels": [], "unit": "count" },
+    { "name": "updates.security", "labels": [], "unit": "count" },
     { "name": "proc.count", "labels": [], "unit": "count" },
     { "name": "fd.allocated", "labels": [], "unit": "count" },
     { "name": "tcp.connections", "labels": ["state"], "unit": "count", "max": 3 },
@@ -48,6 +52,18 @@
       "labels": ["container"],
       "unit": "bytes",
       "max": 16
+    },
+    {
+      "name": "proc.group_memory_bytes",
+      "labels": ["process"],
+      "unit": "bytes",
+      "max": 10
+    },
+    {
+      "name": "proc.group_cpu_percent",
+      "labels": ["process"],
+      "unit": "percent",
+      "max": 10
     },
     { "name": "if.up", "labels": ["if"], "unit": "flag", "max": 64, "integration": true },
     {
@@ -213,6 +229,44 @@
       }
     },
     {
+      "description": "A host's upkeep (J.13): a reboot asked for, and the package updates waiting, how many of them security updates; Debian and Ubuntu only.",
+      "upload": {
+        "at": 1795000240,
+        "series": [
+          { "n": "system.reboot_required", "v": 1 },
+          { "n": "updates.pending", "v": 12 },
+          { "n": "updates.security", "v": 3 }
+        ]
+      },
+      "read": {
+        "at": 1795000240,
+        "series": [
+          { "name": "system.reboot_required", "labels": {}, "value": 1 },
+          { "name": "updates.pending", "labels": {}, "value": 12 },
+          { "name": "updates.security", "labels": {}, "value": 3 }
+        ],
+        "skipped": 0
+      }
+    },
+    {
+      "description": "Software RAID health (J.11): 0 healthy, 1 degraded or rebuilding, 2 failed or inactive; shares ZFS's four with its pools, the worst first.",
+      "upload": {
+        "at": 1795000240,
+        "series": [
+          { "n": "md.array_health", "l": { "array": "md1" }, "v": 1 },
+          { "n": "md.array_health", "l": { "array": "md0" }, "v": 0 }
+        ]
+      },
+      "read": {
+        "at": 1795000240,
+        "series": [
+          { "name": "md.array_health", "labels": { "array": "md1" }, "value": 1 },
+          { "name": "md.array_health", "labels": { "array": "md0" }, "value": 0 }
+        ],
+        "skipped": 0
+      }
+    },
+    {
       "description": "ZFS pool health (agent 1.31): 0 ONLINE, 1 DEGRADED, 2 anything worse; the worst pool first.",
       "upload": {
         "at": 1795000240,
@@ -316,6 +370,42 @@
           },
           { "name": "docker.container_running", "labels": { "container": "worker-1" }, "value": 0 },
           { "name": "docker.container_restarts", "labels": { "container": "worker-1" }, "value": 1 }
+        ],
+        "skipped": 0
+      }
+    },
+    {
+      "description": "The heaviest processes, grouped by name (agent 1.45): each group's memory, then its CPU as a share of the host; one group's first minute sends memory alone.",
+      "upload": {
+        "at": 1795000480,
+        "series": [
+          { "n": "proc.group_memory_bytes", "l": { "process": "postgres" }, "v": 1288490188 },
+          { "n": "proc.group_cpu_percent", "l": { "process": "postgres" }, "v": 4.25 },
+          { "n": "proc.group_memory_bytes", "l": { "process": "php-fpm8.2" }, "v": 536870912 },
+          { "n": "proc.group_cpu_percent", "l": { "process": "php-fpm8.2" }, "v": 12.5 },
+          { "n": "proc.group_memory_bytes", "l": { "process": "node" }, "v": 268435456 }
+        ]
+      },
+      "read": {
+        "at": 1795000480,
+        "series": [
+          {
+            "name": "proc.group_memory_bytes",
+            "labels": { "process": "postgres" },
+            "value": 1288490188
+          },
+          { "name": "proc.group_cpu_percent", "labels": { "process": "postgres" }, "value": 4.25 },
+          {
+            "name": "proc.group_memory_bytes",
+            "labels": { "process": "php-fpm8.2" },
+            "value": 536870912
+          },
+          {
+            "name": "proc.group_cpu_percent",
+            "labels": { "process": "php-fpm8.2" },
+            "value": 12.5
+          },
+          { "name": "proc.group_memory_bytes", "labels": { "process": "node" }, "value": 268435456 }
         ],
         "skipped": 0
       }

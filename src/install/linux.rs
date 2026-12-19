@@ -7,7 +7,67 @@ use std::process::Command;
 use crate::platform::{SAFE_PATH, STATE_DIR};
 
 pub const SYSTEMD_SERVICE_PATH: &str = "/etc/systemd/system/connlog-agent.service";
-const SYSTEMD_SERVICE_TMP_PATH: &str = "/etc/systemd/system/connlog-agent.service.new";
+
+/// SMART disk health (J.9): root reads the drives, the agent the file it
+/// leaves. Its own unit, so the agent's service keeps an empty capability
+/// set; `systemctl mask connlog-agent-smart.timer` turns it off for good (a
+/// reinstall cannot enable a masked unit).
+pub const SMART_SERVICE_PATH: &str = "/etc/systemd/system/connlog-agent-smart.service";
+pub const SMART_TIMER_PATH: &str = "/etc/systemd/system/connlog-agent-smart.timer";
+
+pub const SMART_SERVICE: &str = r#"[Unit]
+Description=ConnLog: save each drive's SMART health for the agent
+Documentation=https://connlog.com/docs/agent#smart
+# Only where the agent is installed, and only with smartctl to ask.
+ConditionPathIsDirectory=/var/lib/connlog
+ConditionPathExists=|/usr/sbin/smartctl
+ConditionPathExists=|/usr/bin/smartctl
+ConditionPathExists=|/usr/local/sbin/smartctl
+ConditionPathExists=|/sbin/smartctl
+
+[Service]
+Type=oneshot
+# Root, for the ATA pass-through and the NVMe admin command SMART needs. It
+# runs smartctl and writes one file into /var/lib/connlog; the rest is shut.
+ExecStart=/usr/local/bin/connlog-agent collect-smart
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/connlog
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_CHOWN
+UMask=0077
+"#;
+
+pub const SMART_TIMER: &str = r#"[Unit]
+Description=ConnLog: read SMART disk health every 30 minutes
+Documentation=https://connlog.com/docs/agent#smart
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=30min
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target
+"#;
 
 pub const SYSTEMD_SERVICE: &str = r#"[Unit]
 Description=ConnLog Monitoring Agent
@@ -341,6 +401,9 @@ pub fn install(
     enable_service()?;
     start_service()?;
 
+    // SMART disk health: never a reason to fail the install.
+    install_smart_timer();
+
     println!("\n✓ ConnLog agent installed successfully!");
     println!("\nService status:");
     println!("  sudo systemctl status connlog-agent");
@@ -386,7 +449,12 @@ pub fn uninstall() -> Result<()> {
     );
     println!("{}", told.line());
 
-    // 4. Remove systemd service file
+    // 4. Remove the systemd units
+    let _ = system_command("systemctl")
+        .args(["disable", "--now", "connlog-agent-smart.timer"])
+        .status();
+    let _ = fs::remove_file(SMART_TIMER_PATH);
+    let _ = fs::remove_file(SMART_SERVICE_PATH);
     let _ = fs::remove_file("/etc/systemd/system/connlog-agent.service");
     println!("  Removed service file");
 
@@ -474,6 +542,12 @@ pub fn refresh_service(restart: bool) -> Result<()> {
     }
 
     write_service_atomically(Path::new(SYSTEMD_SERVICE_PATH), SYSTEMD_SERVICE)?;
+    // The SMART units are kept current where the install put them; an update
+    // never adds them, so a host gets a root timer only from an install.
+    if Path::new(SMART_TIMER_PATH).exists() {
+        write_service_atomically(Path::new(SMART_SERVICE_PATH), SMART_SERVICE)?;
+        write_service_atomically(Path::new(SMART_TIMER_PATH), SMART_TIMER)?;
+    }
     run_systemctl(&["daemon-reload"]).context("Failed to reload systemd after service refresh")?;
     println!("  Refreshed {}", SYSTEMD_SERVICE_PATH);
     println!("  Reloaded systemd");
@@ -545,12 +619,9 @@ fn normalize_service_text(text: &str) -> String {
 }
 
 fn write_service_atomically(path: &Path, service_text: &str) -> Result<()> {
-    let tmp = Path::new(SYSTEMD_SERVICE_TMP_PATH);
-    let tmp = if path == Path::new(SYSTEMD_SERVICE_PATH) {
-        tmp.to_path_buf()
-    } else {
-        path.with_extension("service.new")
-    };
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".new");
+    let tmp = std::path::PathBuf::from(tmp);
 
     fs::write(&tmp, service_text)
         .with_context(|| format!("Failed to write service temp file {}", tmp.display()))?;
@@ -1005,6 +1076,42 @@ fn create_systemd_service() -> Result<()> {
 
     println!("  Created systemd service");
     Ok(())
+}
+
+/// Write and start the SMART timer, and say what it found to ask. A masked
+/// timer stays masked: that is how an owner turns it off.
+fn install_smart_timer() {
+    let written = write_service_atomically(Path::new(SMART_SERVICE_PATH), SMART_SERVICE)
+        .and_then(|()| write_service_atomically(Path::new(SMART_TIMER_PATH), SMART_TIMER))
+        .and_then(|()| run_systemctl(&["daemon-reload"]));
+    if let Err(e) = written {
+        println!("  SMART disk health not set up: {e:#}");
+        return;
+    }
+    if run_systemctl(&["enable", "--now", "connlog-agent-smart.timer"]).is_err() {
+        println!("  SMART disk health off (connlog-agent-smart.timer is masked)");
+        return;
+    }
+    // Where the unit's ConditionPathExists= looks.
+    let has_smartctl = [
+        "/usr/sbin/smartctl",
+        "/usr/bin/smartctl",
+        "/usr/local/sbin/smartctl",
+        "/sbin/smartctl",
+    ]
+    .iter()
+    .any(|path| Path::new(path).exists());
+    if has_smartctl {
+        // The first reading now, not in three minutes.
+        let _ = system_command("systemctl")
+            .args(["start", "--no-block", "connlog-agent-smart.service"])
+            .status();
+        println!("  SMART disk health on (to turn it off: sudo systemctl mask --now connlog-agent-smart.timer)");
+    } else {
+        println!(
+            "  SMART disk health waits for smartctl (install smartmontools to read the drives)"
+        );
+    }
 }
 
 fn enable_service() -> Result<()> {
@@ -1669,6 +1776,17 @@ mod tests {
             "temp file must be renamed into place"
         );
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn the_smart_unit_runs_root_s_half_shut_off_from_the_network() {
+        assert!(SMART_SERVICE.contains("ExecStart=/usr/local/bin/connlog-agent collect-smart\n"));
+        assert!(SMART_SERVICE.contains("PrivateNetwork=yes"));
+        assert!(SMART_SERVICE.contains("ReadWritePaths=/var/lib/connlog\n"));
+        assert!(SMART_SERVICE.contains("ProtectSystem=strict"));
+        // Never the agent's settings: they hold the token.
+        assert!(!SMART_SERVICE.contains("EnvironmentFile"));
+        assert!(SMART_TIMER.contains("OnUnitActiveSec=30min"));
     }
 
     #[test]

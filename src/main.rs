@@ -446,6 +446,7 @@ fn main() -> Result<()> {
                 return features::postmortem::run_collect(config.share_postmortem);
             }
             AgentCommand::CollectSystemId => return features::system_id::run_collect(),
+            AgentCommand::CollectSmart => return features::smart::run_collect(),
             AgentCommand::CheckConfig => {
                 let token = config
                     .token
@@ -680,6 +681,15 @@ fn run_agent_with_shutdown_inner(
     let _bmc_poller = features::bmc::spawn_if_configured(
         Arc::clone(&stop),
         bmc_config,
+        endpoint.clone(),
+        token.clone(),
+        expose_system_info,
+    );
+
+    // SMART disk health (J.10): reads what root's timer saved, when it
+    // changes; its own thread and HTTP client, like the BMC poller.
+    let _smart = features::smart::spawn(
+        Arc::clone(&stop),
         endpoint.clone(),
         token.clone(),
         expose_system_info,

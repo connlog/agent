@@ -525,6 +525,11 @@ pub enum AgentCommand {
     #[command(hide = true)]
     CollectSystemId,
 
+    /// Save every drive's SMART answer for the service account (root; run
+    /// by connlog-agent-smart.timer)
+    #[command(hide = true)]
+    CollectSmart,
+
     /// Manage local dashboard actions
     #[command(
         alias = "actions",

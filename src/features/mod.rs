@@ -11,6 +11,7 @@
 pub mod action_cli;
 pub mod bmc;
 pub mod checks;
+pub mod command;
 pub mod connections;
 pub mod crash_record;
 pub mod discovery;
@@ -33,6 +34,7 @@ pub mod remote_reboot;
 pub mod routing;
 pub mod series;
 pub mod settings;
+pub mod smart;
 pub mod sweep;
 pub mod system_id;
 pub mod trace;

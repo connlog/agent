@@ -12,8 +12,6 @@
 //! only a watched one says that something meant to run does not.
 
 use std::collections::BTreeMap;
-use std::io::Read;
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::{
@@ -55,38 +53,7 @@ pub(super) fn parse(output: &str) -> Vec<String> {
 /// `systemctl`'s answer to `args`, at most 64 KiB of it; none when it is
 /// absent, slow or refuses.
 fn systemctl(args: &[&str]) -> Option<String> {
-    let mut child = Command::new("systemctl")
-        .args(args)
-        .env_clear()
-        .env("PATH", crate::platform::SAFE_PATH)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let deadline = Instant::now() + TIMEOUT;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    };
-    if !status.success() {
-        return None;
-    }
-    let mut out = Vec::new();
-    child
-        .stdout
-        .take()?
-        .take(64 * 1024)
-        .read_to_end(&mut out)
-        .ok()?;
-    Some(String::from_utf8_lossy(&out).into_owned())
+    crate::features::command::output_within("systemctl", args, TIMEOUT, 64 * 1024)
 }
 
 /// What `systemctl` says is failed; none when it is absent, slow or refuses.

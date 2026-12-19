@@ -36,14 +36,19 @@ use serde::Serialize;
 
 use crate::heartbeat::MetricsConfig;
 
+mod arrays;
 mod disk;
 #[cfg(target_os = "linux")]
 mod docker;
+mod md;
 mod mem;
 mod net;
+#[cfg(target_os = "linux")]
+mod process_groups;
 mod procs;
 mod temp;
 mod units;
+mod upkeep;
 mod zfs;
 
 pub use units::{parse_watched, watched_of, CONF_WATCH_UNITS};
@@ -122,13 +127,36 @@ pub const SYSTEMD_UNIT_RESTARTS: Name = name(
     Some("unit"),
     Some(units::MAX_WATCHED),
 );
-pub const ZFS_POOL_HEALTH: Name = name("zfs.pool_health", Some("pool"), Some(zfs::MAX_POOLS));
+pub const ZFS_POOL_HEALTH: Name = name("zfs.pool_health", Some("pool"), Some(arrays::MAX_ARRAYS));
+/// A software RAID array's health (J.11), on ZFS's scale; the two share
+/// `arrays::MAX_ARRAYS` between them.
+pub const MD_ARRAY_HEALTH: Name = name("md.array_health", Some("array"), Some(arrays::MAX_ARRAYS));
+/// A host's upkeep (J.13): whether it asks for a reboot (1 or 0), and how
+/// many package updates wait, how many of them security updates.
+pub const REBOOT_REQUIRED: Name = name("system.reboot_required", None, None);
+pub const UPDATES_PENDING: Name = name("updates.pending", None, None);
+pub const UPDATES_SECURITY: Name = name("updates.security", None, None);
 pub const PROC_COUNT: Name = name("proc.count", None, None);
 pub const FD_ALLOCATED: Name = name("fd.allocated", None, None);
 pub const TCP_CONNECTIONS: Name = name(
     "tcp.connections",
     Some("state"),
     Some(procs::TCP_STATES.len()),
+);
+
+/// How many process groups an upload names: two series each.
+pub const MAX_PROCESS_GROUPS: usize = 10;
+/// A process group's resident memory: every process of one name, added up.
+pub const PROC_GROUP_MEMORY: Name = name(
+    "proc.group_memory_bytes",
+    Some("process"),
+    Some(MAX_PROCESS_GROUPS),
+);
+/// A process group's CPU over the minute, as a percent of the host's.
+pub const PROC_GROUP_CPU: Name = name(
+    "proc.group_cpu_percent",
+    Some("process"),
+    Some(MAX_PROCESS_GROUPS),
 );
 
 /// How many containers an upload names (M.8): four series each.
@@ -170,9 +198,15 @@ pub const HOST_BUDGET_SERIES: usize = 74;
 /// `HOST_BUDGET_SERIES` series (M.6): a host that sends every interface,
 /// mount, device, sensor and pool there is room for leaves them out, the
 /// same ones each minute, since they come last. A watched unit's state is
-/// not among them: its incident reads it (M.7). A host's containers (M.8)
-/// come before its process counts: whoever turned Docker on asked for them.
+/// not among them: its incident reads it (M.7). A host's upkeep (J.13) comes
+/// next, the reboot flag first; then its containers (M.8), before its
+/// process counts: whoever turned Docker on asked for them. The heaviest
+/// process groups go last of all, in what room is left: they are the most
+/// series, and the counts before them are older than they are.
 pub const WITHIN_BUDGET: &[Name] = &[
+    REBOOT_REQUIRED,
+    UPDATES_PENDING,
+    UPDATES_SECURITY,
     SYSTEMD_UNIT_RESTARTS,
     DOCKER_CONTAINERS,
     DOCKER_CONTAINER_RUNNING,
@@ -182,6 +216,8 @@ pub const WITHIN_BUDGET: &[Name] = &[
     PROC_COUNT,
     FD_ALLOCATED,
     TCP_CONNECTIONS,
+    PROC_GROUP_MEMORY,
+    PROC_GROUP_CPU,
 ];
 
 /// How many interfaces of one switch its upload carries (N.1).
@@ -231,6 +267,10 @@ pub const CATALOG: &[Name] = &[
     SYSTEMD_FAILED_UNITS,
     SYSTEMD_UNIT_FAILED,
     ZFS_POOL_HEALTH,
+    MD_ARRAY_HEALTH,
+    REBOOT_REQUIRED,
+    UPDATES_PENDING,
+    UPDATES_SECURITY,
     DOCKER_CONTAINERS,
     DOCKER_CONTAINER_RUNNING,
     DOCKER_CONTAINER_RESTARTS,
@@ -241,6 +281,8 @@ pub const CATALOG: &[Name] = &[
     TCP_CONNECTIONS,
     SYSTEMD_UNIT_ACTIVE,
     SYSTEMD_UNIT_RESTARTS,
+    PROC_GROUP_MEMORY,
+    PROC_GROUP_CPU,
 ];
 
 // What the catalog may hold, checked as the agent compiles: names within
@@ -473,7 +515,9 @@ fn sources(host: HostSources) -> Vec<Box<dyn Source>> {
         Box::new(temp::Temperatures),
         Box::new(units::FailedUnits::default()),
         Box::new(units::WatchedUnits::new(host.watched_units)),
-        Box::new(zfs::Pools),
+        Box::new(arrays::Arrays),
+        // Within the budget, first: whether the host needs a reboot.
+        Box::new(upkeep::Upkeep::default()),
     ];
     // Last: within the host's budget only (`WITHIN_BUDGET`), containers
     // first.
@@ -482,6 +526,7 @@ fn sources(host: HostSources) -> Vec<Box<dyn Source>> {
     }
     sources.push(Box::new(procs::Processes));
     sources.push(Box::new(procs::TcpStates));
+    sources.push(Box::new(process_groups::ProcessGroups::new()));
     sources
 }
 
@@ -824,6 +869,8 @@ mod tests {
             .filter(|n| {
                 **n != SYSTEMD_UNIT_FAILED
                     && **n != SYSTEMD_UNIT_ACTIVE
+                    // Shares its four with the ZFS pools (`arrays.rs`).
+                    && **n != MD_ARRAY_HEALTH
                     && !WITHIN_BUDGET.contains(n)
             })
             .map(|n| {
@@ -869,6 +916,8 @@ mod tests {
                 n if n == TEMP_CELSIUS => temp::MAX_SENSORS,
                 n if n == SYSTEMD_UNIT_FAILED => failed_units,
                 n if n == SYSTEMD_UNIT_ACTIVE || n == SYSTEMD_UNIT_RESTARTS => 0,
+                // The pools fill the cap the arrays share with them.
+                n if n == MD_ARRAY_HEALTH => 0,
                 n if n == DOCKER_CONTAINERS && containers == 0 => 0,
                 n => n.max.unwrap_or(1),
             };
@@ -904,21 +953,24 @@ mod tests {
                 .filter(|s| s["n"] == name.name)
                 .count()
         };
-        // The largest host: 72 series, room for two of the five.
+        // The largest host: 72 series, room for two more, which the upkeep
+        // takes first (J.13): the reboot flag and the pending count.
         let largest = the_largest_host(0, 0);
         let written = decode(&encode(1, &largest))["series"]
             .as_array()
             .unwrap()
             .len();
         assert_eq!(written, HOST_BUDGET_SERIES);
-        assert_eq!(count(&largest, PROC_COUNT), 1);
-        assert_eq!(count(&largest, FD_ALLOCATED), 1);
+        assert_eq!(count(&largest, REBOOT_REQUIRED), 1);
+        assert_eq!(count(&largest, UPDATES_PENDING), 1);
+        assert_eq!(count(&largest, UPDATES_SECURITY), 0);
+        assert_eq!(count(&largest, PROC_COUNT), 0);
         assert_eq!(count(&largest, TCP_CONNECTIONS), 0);
         // While units are failed their flags come first, and the budget's
         // names give way.
         let failing = the_largest_host(3, 0);
         assert_eq!(count(&failing, PROC_COUNT), 0);
-        assert_eq!(count(&failing, ZFS_POOL_HEALTH), zfs::MAX_POOLS);
+        assert_eq!(count(&failing, ZFS_POOL_HEALTH), arrays::MAX_ARRAYS);
         // A typical host sends all five.
         let typical = vec![
             Series::new(MEM_AVAILABLE, None, 1.0),
@@ -930,6 +982,38 @@ mod tests {
         ];
         assert_eq!(count(&typical, TCP_CONNECTIONS), 3);
         assert_eq!(count(&typical, PROC_COUNT), 1);
+    }
+
+    #[test]
+    fn process_groups_take_what_room_the_budget_leaves() {
+        let count = |series: &[Series], name: Name| {
+            decode(&encode(1, series))["series"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|s| s["n"] == name.name)
+                .count()
+        };
+        let groups = |series: &mut Vec<Series>| {
+            for i in 0..MAX_PROCESS_GROUPS + 2 {
+                let label = Some(format!("p{i}"));
+                series.push(Series::new(PROC_GROUP_MEMORY, label.clone(), 1e6));
+                series.push(Series::new(PROC_GROUP_CPU, label, 1.0));
+            }
+        };
+        // The largest host has no room left: none.
+        let mut largest = the_largest_host(0, 0);
+        groups(&mut largest);
+        assert_eq!(count(&largest, PROC_GROUP_MEMORY), 0);
+        // A typical host names ten, memory and CPU each.
+        let mut typical = vec![
+            Series::new(MEM_AVAILABLE, None, 1.0),
+            Series::new(PROC_COUNT, None, 212.0),
+        ];
+        groups(&mut typical);
+        assert_eq!(count(&typical, PROC_COUNT), 1);
+        assert_eq!(count(&typical, PROC_GROUP_MEMORY), MAX_PROCESS_GROUPS);
+        assert_eq!(count(&typical, PROC_GROUP_CPU), MAX_PROCESS_GROUPS);
     }
 
     #[test]
@@ -948,7 +1032,7 @@ mod tests {
         let watching = the_largest_host(0, units::MAX_WATCHED);
         assert_eq!(count(&watching, SYSTEMD_UNIT_ACTIVE), units::MAX_WATCHED);
         assert_eq!(count(&watching, SYSTEMD_UNIT_RESTARTS), 3);
-        assert_eq!(count(&watching, ZFS_POOL_HEALTH), zfs::MAX_POOLS);
+        assert_eq!(count(&watching, ZFS_POOL_HEALTH), arrays::MAX_ARRAYS);
         assert_eq!(count(&watching, PROC_COUNT), 0);
         // A typical host sends both, restarts ahead of the processes.
         let typical = vec![
@@ -971,10 +1055,10 @@ mod tests {
                 .filter(|s| s["n"] == name.name)
                 .count()
         };
-        // The largest host has room for two series past its 72: the first
-        // two state counts, and nothing of a container.
+        // The largest host has room for two series past its 72, which its
+        // upkeep takes: nothing of a container.
         let largest = the_largest_docker_host(0, 0, MAX_CONTAINERS);
-        assert_eq!(count(&largest, DOCKER_CONTAINERS), 2);
+        assert_eq!(count(&largest, DOCKER_CONTAINERS), 0);
         assert_eq!(count(&largest, DOCKER_CONTAINER_RUNNING), 0);
         assert_eq!(count(&largest, PROC_COUNT), 0);
         // A typical Docker host (two interfaces, three mounts, two devices,

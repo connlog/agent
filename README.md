@@ -5,7 +5,8 @@ down. One static Rust binary per host, MIT-licensed, running as its own unprivil
 
 Every heartbeat it sends CPU, memory, disk, load and uptime; once a minute, per-interface,
 per-mount and per-disk figures, temperatures, process, file-handle and TCP connection counts, ZFS
-pool health and failed systemd units. It keeps a 92 KB flight recorder of the last 24 hours on
+pool and software RAID health, failed systemd units and, on Debian and Ubuntu, the package
+updates waiting and whether a reboot is required. It keeps a 92 KB flight recorder of the last 24 hours on
 the host, so after an outage ConnLog can say whether the machine crashed or lost power, rebooted
 cleanly, or stayed up while the network was down. Everything else (hostname, crash reports,
 Docker containers, watched units, network discovery, checks, integrations, remote reboot) is off
@@ -641,7 +642,9 @@ heartbeat (`X-Network-Map: disabled`).
 
 Each metric category (CPU, memory, disk, load) can be toggled on/off from the dashboard.
 
-On Linux the agent also sends series once a minute to `POST /api/agents/metrics`: traffic and errors per interface, use and inodes per mount, reads and writes per disk, memory and swap, temperatures, the failed systemd units by name, ZFS pool health, the counts of processes, open files and TCP connections by state, the units `CONNLOG_WATCH_UNITS` names, and, with `CONNLOG_DOCKER=true`, its Docker containers. On FreeBSD it sends the interfaces alone. `packages/agent-protocol/fixtures/metrics-uploads.json` (`protocol-fixtures/` in `connlog/agent`) holds the catalog.
+On Linux the agent also sends series once a minute to `POST /api/agents/metrics`: traffic and errors per interface, use and inodes per mount, reads and writes per disk, memory and swap, temperatures, the failed systemd units by name, ZFS pool and software RAID (md) health, on Debian and Ubuntu the package updates waiting (all and security, from `apt-get -s`) and whether `/var/run/reboot-required` asks for a reboot, the counts of processes, open files and TCP connections by state, the memory and CPU of the ten heaviest process groups by name (`comm`, never a command line), the units `CONNLOG_WATCH_UNITS` names, and, with `CONNLOG_DOCKER=true`, its Docker containers. On FreeBSD it sends the interfaces alone. `packages/agent-protocol/fixtures/metrics-uploads.json` (`protocol-fixtures/` in `connlog/agent`) holds the catalog.
+
+Where smartmontools is installed, `connlog-agent install` adds `connlog-agent-smart.timer`: every 30 minutes a root oneshot (`connlog-agent collect-smart`, no network, writing only `/var/lib/connlog`) saves each drive's `smartctl --json` answer, and the agent posts the drives from that file to `POST /api/agents/hardware-health` as source `smart` (health, model, size, temperature, wear, sector counts; the serial only with the hostname opt-in). Sleeping disks are not woken. Turn it off with `sudo systemctl mask --now connlog-agent-smart.timer`.
 
 With a BMC configured, the agent also reports hardware health (drive, volume, controller, fan, PSU and temperature status with model and capacity attributes) to `POST /api/agents/hardware-health`. Drive serial numbers are included only with the same opt-in as the hostname. A collector reads the same over the network from a controller added with `integration add --kind redfish`; to say which server that controller manages, the unit's `ExecStartPre=-+` step `collect-system-id` saves keyed SHA-256 hashes of the firmware's system UUID and serial number (never the values) in the state directory, and the agent sends them as `X-System-Ids` only on the heartbeat after the platform asks, which it does only while its workspace reads a controller.
 

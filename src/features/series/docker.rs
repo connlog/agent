@@ -105,11 +105,11 @@ pub(super) fn get(socket: &Path, path: &str) -> Result<Vec<u8>, Problem> {
     stream
         .set_write_timeout(Some(REQUEST_TIMEOUT))
         .map_err(fault)?;
-    write!(
-        stream,
-        "GET {path} HTTP/1.0\r\nHost: docker\r\nUser-Agent: connlog-agent\r\n\r\n"
-    )
-    .map_err(fault)?;
+    // One write: `write!` would send the request in pieces, and an engine
+    // (or the tests' fake one) that reads it once could answer half of it.
+    let request =
+        format!("GET {path} HTTP/1.0\r\nHost: docker\r\nUser-Agent: connlog-agent\r\n\r\n");
+    stream.write_all(request.as_bytes()).map_err(fault)?;
     let mut answer = Vec::new();
     stream
         .take(MAX_ANSWER_BYTES + 1)
@@ -607,9 +607,14 @@ mod tests {
             let mut asked = Vec::new();
             for answer in answers {
                 let (mut stream, _) = listener.accept().unwrap();
-                let mut request = [0u8; 1024];
-                let n = stream.read(&mut request).unwrap();
-                let line = String::from_utf8_lossy(&request[..n]);
+                // The whole request, up to its blank line, before answering:
+                // closing on unread bytes would reset the agent's read.
+                let mut request = Vec::new();
+                let mut byte = [0u8; 1];
+                while !request.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap() == 1 {
+                    request.push(byte[0]);
+                }
+                let line = String::from_utf8_lossy(&request);
                 asked.push(line.lines().next().unwrap_or_default().to_string());
                 stream.write_all(answer.as_bytes()).unwrap();
             }

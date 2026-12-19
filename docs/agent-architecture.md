@@ -647,6 +647,26 @@ heartbeat: X-System-Ids only after a response said `system_ids: true`, which the
         platform says only while the workspace reads a BMC, once a day
 ```
 
+### SMART disk health (J.9, J.10)
+
+The one root step outside the agent's service: its own unit, so the agent's
+service keeps an empty capability set (`features/smart.rs`, `SMART_SERVICE`
+and `SMART_TIMER` in `install/linux.rs`).
+
+```
+connlog-agent-smart.timer (every 30 min)  → connlog-agent-smart.service (root oneshot,
+                                             PrivateNetwork, writes /var/lib/connlog only)
+  ├─ smartctl --scan-open --json          (device paths and types, plain words only)
+  ├─ smartctl --json -x -n standby -d <type> <device>   (each, 60 s, 1 MiB, at most 32)
+  └─ write <state dir>/smart.json, owned like the directory (write_owned_like_dir)
+daemon thread "smart": stat smart.json once a minute; on a new mtime, parse it
+  and POST /api/agents/hardware-health {source: "smart"}; a failed send retries
+```
+
+Written by `install` only; `refresh-service` keeps the two files current where
+they exist and never adds them, so an update adds no root timer. Uninstall
+disables and removes them. Held to `fixtures/hardware-health-reports.json`.
+
 A collector's Redfish integration (`features/integrations/redfish.rs`) walks
 the BMC with the on-host poller's own walk (`bmc::walk`), so a part's key is
 the same either way, and sends the managed computer's hashes beside it.

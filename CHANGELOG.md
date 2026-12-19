@@ -6,6 +6,59 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.45.0] — Unreleased
+
+### Added
+
+- **The heaviest processes, grouped by name (`proc.group_memory_bytes`,
+  `proc.group_cpu_percent`).** Once a minute, every `/proc/<pid>/stat` the
+  agent may read (all of them, unless `/proc` is mounted with `hidepid`,
+  which the journal says once), added up by process name: resident memory
+  as `top` counts it, and CPU over the minute as a share of the whole host.
+  Ten groups: the six largest by memory, then the busiest by CPU, then by
+  memory again. Only the name (`comm`) is sent, never a command line or its
+  arguments. Kernel threads are left out. Within the host's budget, after
+  everything else, so a typical host sends all ten and the largest none.
+
+## [1.44.0] — Unreleased
+
+### Added
+
+- **Software RAID health (`md.array_health`).** Each md array in
+  `/proc/mdstat`, read once a minute without privilege: 0 healthy, 1
+  degraded (a member missing or failed, or a rebuild onto a new disk under
+  way), 2 failed (inactive), on the scale of `zfs.pool_health`. A
+  scheduled `check` or `resync` of a healthy array is not degraded. ZFS
+  pools and md arrays share one cap of four series, the worst first, so a
+  host's upload stays within its budget. Off with the server's disk toggle.
+  ConnLog opens a disk array incident for either (J.11).
+- **Package updates and a reboot asked for (`updates.pending`,
+  `updates.security`, `system.reboot_required`).** On Debian and Ubuntu,
+  `apt-get -s dist-upgrade` (a simulation from the lists the host already
+  downloaded; no lock, no privilege, no network) counts the updates waiting
+  and those from a security archive, and `/var/run/reboot-required` says
+  whether a reboot is asked for. apt is asked again only when the package
+  database or the lists change, or every six hours; each minute sends the
+  last answer. A host without apt sends none of them (J.13).
+- **SMART disk health (J.9, J.10).** `connlog-agent install` adds
+  `connlog-agent-smart.timer`: every 30 minutes a root oneshot
+  (`connlog-agent collect-smart`, no network, writes only
+  `/var/lib/connlog`) saves each drive's `smartctl --json -x -n standby`
+  answer to `smart.json`; the agent keeps its empty capability set and posts
+  the drives from that file to `/api/agents/hardware-health` as source
+  `smart`: health (a failed SMART verdict or attribute is a predicted
+  failure; unreadable sectors or NVMe media errors a warning; NVMe's own
+  critical warning, other than heat, failed), model, size, temperature,
+  wear and sector counts; the serial number only with hostname sharing. No
+  smartctl, no file, nothing sent. `systemctl mask` turns it off for good;
+  an update never adds the timer, only an install does.
+
+### Fixed
+
+- A Docker Engine request is sent in one write (it went in pieces), and the
+  series sources' commands are read while they run, so one with a long
+  answer no longer waits out its deadline.
+
 ## [1.43.0] — 2026-12-17
 
 ### Added
