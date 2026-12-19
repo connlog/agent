@@ -32,7 +32,6 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -475,6 +474,7 @@ mod host {
     use std::fs;
     use std::io::Read;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::path::Path;
 
     fn run(program: &str, args: &[&str]) -> Option<String> {
         output_within(program, args, COMMAND_TIMEOUT, MAX_ANSWER_BYTES)

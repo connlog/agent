@@ -6,7 +6,17 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.46.0] — Unreleased
+## [1.46.1] — Unreleased
+
+### Fixed
+
+- **The FreeBSD build.** The security collector imported `std::path::Path`
+  at the top of the module while only its Linux half used it, and the build
+  refuses unused imports, so the 1.46.0 release stopped before building
+  anything. 1.46.0 was tagged but never published; 1.46.1 carries
+  everything listed under it.
+
+## [1.46.0] — Not published
 
 ### Added
 
