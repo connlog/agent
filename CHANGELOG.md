@@ -6,7 +6,17 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.45.0] — Unreleased
+## [1.45.1] — Unreleased
+
+### Fixed
+
+- **The FreeBSD build.** The SMART collector's Linux-only constants and its
+  device-list parser were compiled on FreeBSD too, unused, and the build
+  refuses unused code, so the 1.45.0 release stopped before building
+  anything. 1.45.0 was tagged but never published; 1.45.1 carries
+  everything listed under it and 1.44.0.
+
+## [1.45.0] — Not published
 
 ### Added
 

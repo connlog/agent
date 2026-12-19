@@ -39,8 +39,12 @@ pub const SOURCE: &str = "smart";
 /// components a report; a host this size reads its drives from a BMC).
 const MAX_DRIVES: usize = 32;
 /// One drive's answer; `smartctl -x` on a large SAS disk is under 100 KiB.
+/// Root's half runs on Linux only, so these two exist there only (a
+/// FreeBSD build refuses what it never uses).
+#[cfg(target_os = "linux")]
 const MAX_ANSWER_BYTES: u64 = 1024 * 1024;
 /// A sleeping disk answers at once; a dying one can hang on every command.
+#[cfg(target_os = "linux")]
 const DRIVE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How often the agent looks whether the file changed.
 const LOOK_EVERY: Duration = Duration::from_secs(60);
@@ -94,7 +98,9 @@ pub fn run_collect() -> anyhow::Result<()> {
 }
 
 /// The devices `smartctl --scan-open --json` lists, with the type it opened
-/// each with (`sat`, `nvme`, `megaraid,0`…), in its order.
+/// each with (`sat`, `nvme`, `megaraid,0`…), in its order. Linux only, as
+/// root's half is, but tested everywhere: it is plain parsing.
+#[cfg(any(target_os = "linux", test))]
 fn scanned_devices(scan: &str) -> Vec<(String, String)> {
     let Ok(doc) = serde_json::from_str::<Value>(scan) else {
         return Vec::new();
