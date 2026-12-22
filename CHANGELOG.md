@@ -6,6 +6,18 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.46.2] — Unreleased
+
+### Changed
+
+- **The binary is 45% smaller.** 4.7 MB on x86_64 (was 8.5) and 4.1 MB on
+  aarch64 (was 7.1): built for size, linked with Rust's own linker, and
+  without a regex engine and a thread pool that came along unused. A
+  `/pattern` in `RUST_LOG` is now matched as plain text, not as a regular
+  expression.
+- **It uses less memory.** The agent read every process on the host once at
+  startup and kept that list while it ran, though nothing used it.
+
 ## [1.46.1] — Unreleased
 
 ### Fixed

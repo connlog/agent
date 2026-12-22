@@ -42,7 +42,7 @@ jobs:
         run: cargo test --all-targets
 
       - name: Binary size budget
-        # Hard ceiling on the release binary: 12 MiB. Built without the
+        # Hard ceiling on the release binary: 6 MiB. Built without the
         # signing key, so it never ships.
         env:
           CONNLOG_ALLOW_UNSIGNED_BUILD: '1'
@@ -50,10 +50,10 @@ jobs:
           set -e
           cargo build --release
           SIZE=$(stat -c '%s' target/release/connlog-agent)
-          BUDGET=$((12 * 1024 * 1024))
+          BUDGET=$((6 * 1024 * 1024))
           echo "release binary: $SIZE bytes (budget $BUDGET)"
           if [ "$SIZE" -gt "$BUDGET" ]; then
-            echo "::error::Release binary exceeds 12 MiB ($SIZE bytes)."
+            echo "::error::Release binary exceeds 6 MiB ($SIZE bytes)."
             exit 1
           fi
 

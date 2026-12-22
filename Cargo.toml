@@ -1,6 +1,6 @@
 [package]
 name = "connlog-agent"
-version = "1.46.1"
+version = "1.46.2"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/connlog/agent"
@@ -11,9 +11,14 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.157"
 clap = { version = "4.5", features = ["derive", "env"] }
-sysinfo = "0.32"
+# Only what is read: memory, load, uptime and (FreeBSD) CPU, and the disks. The
+# default `multithread` brings rayon in to walk processes, which this does not.
+sysinfo = { version = "0.32", default-features = false, features = ["system", "disk"] }
 anyhow = "1.0"
-env_logger = "0.11"
+# No `regex`: it is a whole regex engine (0.4 MB of code) for the `/pattern`
+# suffix of RUST_LOG, which without it matches as plain text. No colour: the
+# line format is our own and goes to the journal.
+env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
 log = "0.4"
 hostname = "0.4"
 ring = "0.17"
@@ -34,7 +39,7 @@ cfb-mode = "0.8"
 dialoguer = { version = "0.12", default-features = false, features = ["password"] }
 # `connlog-agent completions bash|zsh|fish`, which install writes where each
 # shell looks (owner, 2026-10-31): static scripts from the clap definition,
-# no runtime of its own. With it the release binary is 6.8 MiB of the 12.
+# no runtime of its own (71 KB).
 clap_complete = "4.6"
 # The metrics upload goes gzip-compressed (the platform has accepted
 # `Content-Encoding: gzip` on /api/agents/metrics since it was built): the
@@ -46,15 +51,19 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# Optimise the release binary for size (and to drop a few hundred KB of
-# debug symbols + per-crate codegen units). Link time is noticeably slower
-# under LTO; that is acceptable for release builds.
+# Optimise the release binary for size: the agent sleeps between heartbeats,
+# so `opt-level = "z"` costs no CPU that could be measured (1.46.2: 5 minutes
+# side by side with an `opt-level = 3` build) and saves over 2 MB. ring's
+# cryptography is assembly and is not affected. `.cargo/config.toml` has the
+# linker's half. Link time is noticeably slower under fat LTO; that is
+# acceptable for release builds.
 #
 # `panic` stays at the default (unwind): metric collection wraps `sysinfo` in
 # `catch_unwind` so a panic there costs one heartbeat of zeros, not the
 # process. `panic = "abort"` would make that guard a no-op and turn every
 # collector panic into a restart of the whole agent.
 [profile.release]
-lto = "thin"
+lto = "fat"
+opt-level = "z"
 codegen-units = 1
 strip = "symbols"

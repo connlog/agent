@@ -1,0 +1,17 @@
+# The Linux release builds link with the LLD that ships with the pinned Rust,
+# so every machine and `cross` link the same way. It does two things the old
+# GNU ld in cross's images cannot: fold identical functions into one
+# (`--icf=all`; nothing here compares function addresses) and pack the
+# position-independent binary's relocations (240 KB down to 3 KB), which musl
+# has applied at startup since 1.2.4.
+#
+# The linker is named in `rustflags`, not as `linker`: cross's images set
+# CARGO_TARGET_<TRIPLE>_LINKER, which would win over `linker` here and hand
+# LLD's flags to gcc. RUSTFLAGS in the environment replaces all of this.
+[target.'cfg(all(target_os = "linux", target_env = "musl"))']
+rustflags = [
+  "-Clinker=rust-lld",
+  "-Clinker-flavor=ld.lld",
+  "-Clink-arg=--icf=all",
+  "-Clink-arg=--pack-dyn-relocs=relr",
+]

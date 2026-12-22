@@ -469,6 +469,13 @@ mod tests {
             .any(|s| s.name == PROC_GROUP_MEMORY && s.value > 0.0));
         assert!(out.iter().all(|s| s.name != PROC_GROUP_CPU));
         assert!(out.len() <= MAX_GROUPS);
+        // CPU shares need the host's clock to have ticked in between (10 ms),
+        // which an optimised build can beat.
+        let ticks = || host_ticks(&std::fs::read_to_string("/proc/stat").unwrap());
+        let before = ticks();
+        while ticks() == before {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let mut out = Vec::new();
         source.sample(Instant::now(), toggles, &mut out);
         assert!(out.iter().any(|s| s.name == PROC_GROUP_CPU));

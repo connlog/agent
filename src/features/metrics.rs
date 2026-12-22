@@ -194,7 +194,9 @@ impl MetricsCollector {
     /// `/proc/stat` baseline and returns CPU as unavailable. On other platforms
     /// performs the sysinfo two-refresh baseline.
     pub fn new() -> Result<Self> {
-        let mut sys = System::new_all();
+        // Empty, not `new_all()`: that reads every process on the host and
+        // keeps the list for as long as the agent runs, and nothing reads it.
+        let mut sys = System::new();
 
         #[cfg(not(target_os = "linux"))]
         {
