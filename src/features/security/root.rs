@@ -22,8 +22,8 @@
 //!   method and source. A source is a keyed hash whose key never leaves this
 //!   host (`/var/lib/connlog-security/salt`, root's alone), unless agent.conf
 //!   says `CONNLOG_SHARE_LOGIN_SOURCES=true`.
-//! * **Defenders**: whether fail2ban and CrowdSec run, and how many
-//!   addresses they hold banned.
+//! * **Defenders**: whether fail2ban and CrowdSec run, how many addresses
+//!   they hold banned, and whether fail2ban's bans reach a firewall.
 //!
 //! It runs as root over a directory the service account owns, so it writes
 //! there as SMART does (`write_owned_like_dir`), and keeps its own state (the
@@ -62,6 +62,9 @@ pub struct Defender {
     pub name: String,
     pub active: bool,
     pub banned: Option<u32>,
+    /// Whether its bans reach a firewall. Left out where that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocks: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -269,42 +272,6 @@ pub fn ssh_checks(sshd_t: &str) -> (Option<bool>, Option<bool>) {
     (password.map(|p| p && kbd), root)
 }
 
-/// Whether `nft list ruleset` filters what comes in: an input hook whose
-/// chain drops by policy or has a rule that drops or rejects.
-pub fn nft_filters_input(ruleset: &str) -> bool {
-    let mut in_input = false;
-    for line in ruleset.lines().map(str::trim) {
-        if line.starts_with("chain ") {
-            in_input = false;
-        } else if line.contains("hook input") {
-            in_input = true;
-            if line.contains("policy drop") {
-                return true;
-            }
-        } else if in_input
-            && (line.contains(" drop")
-                || line.starts_with("drop")
-                || line.contains(" reject")
-                || line.starts_with("reject"))
-        {
-            return true;
-        }
-    }
-    false
-}
-
-/// The same from `iptables-save -t filter`: INPUT dropping by policy, or a
-/// rule in it that drops, rejects or hands over to ufw.
-pub fn iptables_filters_input(save: &str) -> bool {
-    save.lines().any(|line| {
-        line.starts_with(":INPUT DROP")
-            || (line.starts_with("-A INPUT")
-                && (line.contains("-j DROP")
-                    || line.contains("-j REJECT")
-                    || line.contains("-j ufw-")))
-    })
-}
-
 /// `apt-config dump` says unattended-upgrades runs.
 pub fn apt_auto_updates(dump: &str) -> bool {
     dump.lines()
@@ -329,6 +296,54 @@ pub fn fail2ban_jails(status: &str) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// What a fail2ban action blocks with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BanTool {
+    Nft,
+    Iptables,
+    Firewalld,
+    Ufw,
+}
+
+/// `fail2ban-client get <jail> actions`: the names under its heading.
+pub fn fail2ban_actions(answer: &str) -> impl Iterator<Item = &str> {
+    answer
+        .lines()
+        .skip(1)
+        .flat_map(|line| line.split(','))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+}
+
+/// Whether fail2ban's bans reach a firewall, from every jail's actions. It
+/// runs, and counts its bans, just the same without the tool it bans with:
+/// Debian 13 without nftables, or Rocky with firewalld off. `None` where an
+/// action is not one of its own firewall actions, which may well block.
+pub fn fail2ban_blocks<'a>(
+    actions: impl Iterator<Item = &'a str>,
+    works: impl Fn(BanTool) -> bool,
+) -> Option<bool> {
+    let mut unknown = false;
+    for action in actions {
+        let tool = match action {
+            a if a.starts_with("nftables") => BanTool::Nft,
+            a if a.starts_with("iptables") => BanTool::Iptables,
+            a if a.starts_with("firewallcmd") => BanTool::Firewalld,
+            a if a.starts_with("ufw") => BanTool::Ufw,
+            // Tells someone, blocks nobody.
+            a if a.starts_with("sendmail") || a.starts_with("mail") => continue,
+            _ => {
+                unknown = true;
+                continue;
+            }
+        };
+        if works(tool) {
+            return Some(true);
+        }
+    }
+    (!unknown).then_some(false)
 }
 
 /// `fail2ban-client status <jail>`'s "Currently banned".
@@ -469,6 +484,7 @@ pub fn finish_items(mut items: Vec<Item>) -> (Vec<Item>, bool) {
 
 #[cfg(target_os = "linux")]
 mod host {
+    use super::super::firewall;
     use super::*;
     use crate::features::command::{answer_within, output_within};
     use std::fs;
@@ -545,10 +561,10 @@ mod host {
             (None, None) => None,
             (nft, iptables) => Some(
                 nft.and_then(|p| run(&p, &["list", "ruleset"]))
-                    .is_some_and(|r| nft_filters_input(&r))
+                    .is_some_and(|r| firewall::nft_filters_input(&r))
                     || iptables
                         .and_then(|p| run(&p, &["-t", "filter"]))
-                        .is_some_and(|s| iptables_filters_input(&s)),
+                        .is_some_and(|s| firewall::iptables_filters_input(&s)),
             ),
         };
 
@@ -591,28 +607,62 @@ mod host {
             .is_some_and(|(_, out)| out.trim() == "active")
     }
 
+    /// Whether `tool` is here and its firewall on.
+    fn ban_tool_works(tool: BanTool) -> bool {
+        let find = |name: &str| {
+            crate::platform::SAFE_PATH
+                .split(':')
+                .map(|dir| format!("{dir}/{name}"))
+                .find(|path| Path::new(path).exists())
+        };
+        match tool {
+            BanTool::Nft => find("nft").is_some(),
+            BanTool::Iptables => find("iptables").is_some(),
+            // Both hold rules only while their firewall is on.
+            BanTool::Firewalld => is_active("firewalld"),
+            BanTool::Ufw => find("ufw")
+                .and_then(|ufw| run(&ufw, &["status"]))
+                .is_some_and(|out| out.starts_with("Status: active")),
+        }
+    }
+
     fn defenders() -> Vec<Defender> {
         let mut out = Vec::new();
         if let Some(client) =
             exists_any(&["/usr/bin/fail2ban-client", "/usr/local/bin/fail2ban-client"])
         {
             let active = is_active("fail2ban");
-            let banned = active
+            let jails = active
                 .then(|| run(&client, &["status"]))
                 .flatten()
                 .map(|status| {
-                    fail2ban_jails(&status)
-                        .iter()
-                        .take(32)
-                        .filter_map(|jail| {
-                            run(&client, &["status", jail]).and_then(|s| fail2ban_banned(&s))
-                        })
-                        .fold(0u32, u32::saturating_add)
+                    let mut jails = fail2ban_jails(&status);
+                    jails.truncate(32);
+                    jails
                 });
+            let banned = jails.as_ref().map(|jails| {
+                jails
+                    .iter()
+                    .filter_map(|jail| {
+                        run(&client, &["status", jail]).and_then(|s| fail2ban_banned(&s))
+                    })
+                    .fold(0u32, u32::saturating_add)
+            });
+            let blocks = jails.and_then(|jails| {
+                let actions = jails
+                    .iter()
+                    .map(|jail| run(&client, &["get", jail, "actions"]))
+                    .collect::<Option<Vec<_>>>()?;
+                fail2ban_blocks(
+                    actions.iter().flat_map(|a| fail2ban_actions(a)),
+                    ban_tool_works,
+                )
+            });
             out.push(Defender {
                 name: "fail2ban".into(),
                 active,
                 banned,
+                blocks,
             });
         }
         if let Some(cscli) = exists_any(&["/usr/bin/cscli", "/usr/local/bin/cscli"]) {
@@ -625,6 +675,7 @@ mod host {
                 name: "crowdsec".into(),
                 active,
                 banned,
+                blocks: None,
             });
         }
         out
@@ -903,23 +954,31 @@ mod tests {
     }
 
     #[test]
-    fn firewalls_that_filter_input() {
-        let nft = "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy accept;\n\t\ttcp dport 22 accept\n\t\tct state invalid drop\n\t}\n\tchain output {\n\t}\n}\n";
-        assert!(nft_filters_input(nft));
-        let docker_only = "table ip nat {\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t}\n}\ntable ip filter {\n\tchain FORWARD {\n\t\ttype filter hook forward priority filter; policy drop;\n\t}\n}\n";
-        assert!(!nft_filters_input(docker_only));
-        assert!(nft_filters_input(
-            "table inet f {\n chain i {\n  type filter hook input priority 0; policy drop;\n }\n}"
-        ));
-        assert!(iptables_filters_input(
-            "*filter\n:INPUT ACCEPT [0:0]\n-A INPUT -j ufw-before-input\nCOMMIT\n"
-        ));
-        assert!(iptables_filters_input(
-            "*filter\n:INPUT DROP [0:0]\nCOMMIT\n"
-        ));
-        assert!(!iptables_filters_input(
-            "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n-A FORWARD -j DOCKER\nCOMMIT\n"
-        ));
+    fn a_fail2ban_that_cannot_ban_does_not_block() {
+        let actions = |answer| fail2ban_actions(answer).collect::<Vec<_>>();
+        assert_eq!(
+            actions("The jail sshd has the following actions:\nnftables, sendmail-whois\n"),
+            ["nftables", "sendmail-whois"]
+        );
+        assert!(actions("No actions for jail sshd\n").is_empty());
+
+        let blocks = |names: &[&str], tools: &[BanTool]| {
+            fail2ban_blocks(names.iter().copied(), |t| tools.contains(&t))
+        };
+        assert_eq!(blocks(&["nftables"], &[BanTool::Nft]), Some(true));
+        assert_eq!(blocks(&["nftables", "sendmail"], &[]), Some(false));
+        assert_eq!(
+            blocks(&["firewallcmd-rich-rules"], &[BanTool::Nft]),
+            Some(false)
+        );
+        assert_eq!(
+            blocks(&["iptables-multiport", "ufw"], &[BanTool::Ufw]),
+            Some(true)
+        );
+        // Not one of fail2ban's firewall actions: not known.
+        assert_eq!(blocks(&["nftables", "cloudflare"], &[]), None);
+        // No jail, nobody to ban.
+        assert_eq!(blocks(&[], &[BanTool::Nft]), Some(false));
     }
 
     #[test]

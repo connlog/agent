@@ -6,6 +6,24 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.46.3] — Unreleased
+
+### Fixed
+
+- **Proxmox VE's own firewall counts as a firewall.** The hardening check
+  looked for a drop in the input chain itself, and Proxmox keeps its rules
+  in chains that one only jumps to, so a host with its firewall on was
+  reported without one, with either of Proxmox's firewall services. The
+  check now follows the jumps. A host whose firewall is off, on for guests
+  only, or set to let everything in still fails.
+- **`sudo connlog-agent` works on RHEL and its rebuilds.** sudo there does
+  not look in `/usr/local/bin`. The install and the automatic update to this
+  release link the agent into `/usr/bin` on such a host. Uninstalling
+  removes the link.
+- **A fail2ban that runs but cannot ban is no longer called a blocker.** It
+  counts its bans just the same without `nft`, or with firewalld off. The
+  security report now says whether they reach a firewall (`blocks`).
+
 ## [1.46.2] — Unreleased
 
 ### Changed

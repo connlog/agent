@@ -41,6 +41,7 @@ use crate::features::network_map::{InventorySchedule, Next, UploadOutcome};
 use crate::http::ApiClient;
 
 pub mod exposure;
+pub mod firewall;
 pub mod root;
 
 /// Its line in agent.conf: whether the host sends the security report.

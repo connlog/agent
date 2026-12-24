@@ -82,6 +82,30 @@
       "kernel": null,
       "reboot_required": null,
       "root": null
+    },
+    {
+      "collected_at": 1766534400,
+      "listeners": [{ "proto": "tcp", "port": 22, "scope": "wildcard" }],
+      "updates": null,
+      "kernel": null,
+      "reboot_required": null,
+      "root": {
+        "collected_at": 1766534340,
+        "checks": {
+          "firewall": false,
+          "ssh_password_login_off": null,
+          "ssh_root_key_only": null,
+          "auto_updates": null,
+          "time_sync": null
+        },
+        "defenders": [
+          { "name": "fail2ban", "active": true, "banned": 3, "blocks": false },
+          { "name": "crowdsec", "active": true, "banned": 0 }
+        ],
+        "items": [],
+        "items_cut": false,
+        "logins": null
+      }
     }
   ],
   "invalid": [

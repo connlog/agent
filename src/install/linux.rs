@@ -274,6 +274,8 @@ elif [ -f /run/connlog/.uninstall_requested ]; then \
         systemctl daemon-reload 2>/dev/null || true; \
         rm -rf /etc/connlog /var/lib/connlog; \
         rm -f /usr/local/bin/connlog-agent /usr/local/bin/connlog-agent.old /usr/local/bin/connlog-agent.new; \
+        # The link install/sudo_path.rs made, and nothing else of that name.
+        if [ "$$(readlink /usr/bin/connlog-agent)" = /usr/local/bin/connlog-agent ]; then rm -f /usr/bin/connlog-agent; fi; \
         echo "ConnLog: Agent fully uninstalled."; \
     fi; \
 elif [ -f /run/connlog/.reboot_requested ]; then \
@@ -449,6 +451,7 @@ pub fn install(
 
     // Copy binary to /usr/local/bin
     install_binary()?;
+    super::sudo_path::link();
 
     // Tab completion where each installed shell looks; never a reason to stop.
     if let Err(e) = super::completions::install() {
@@ -544,6 +547,7 @@ pub fn uninstall() -> Result<()> {
     let _ = fs::remove_file("/usr/local/bin/connlog-agent.new");
     let _ = fs::remove_file("/usr/local/bin/connlog-agent");
     super::completions::uninstall();
+    super::sudo_path::unlink();
     println!("  Removed binary");
 
     // Note: We don't remove the system user for safety
@@ -622,6 +626,9 @@ pub fn refresh_service(restart: bool) -> Result<()> {
         write_service_atomically(Path::new(SECURITY_TIMER_PATH), SECURITY_TIMER)?;
     }
     run_systemctl(&["daemon-reload"]).context("Failed to reload systemd after service refresh")?;
+    // Here too, so a host installed before the link existed gets it with its
+    // next update.
+    super::sudo_path::link();
     println!("  Refreshed {}", SYSTEMD_SERVICE_PATH);
     println!("  Reloaded systemd");
 
@@ -1574,11 +1581,16 @@ mod tests {
             .replace("/run/connlog", &run.display().to_string())
             .replace("/etc/connlog", &etc.display().to_string())
             .replace("/var/lib/connlog", &state.display().to_string())
+            .replace(
+                "/usr/bin/connlog-agent",
+                &bin.join("connlog-agent").display().to_string(),
+            )
             .replace("/usr/local/bin", &installed.display().to_string())
             .replace("/etc/systemd/system", &units.display().to_string());
         for real in [
             "/var/lib/connlog",
             "/usr/local/bin",
+            "/usr/bin/connlog-agent",
             "/etc/systemd",
             "/etc/connlog",
         ] {
