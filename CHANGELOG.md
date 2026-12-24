@@ -6,7 +6,15 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 [`VERSIONING.md`](./VERSIONING.md) for the full policy. Format inspired by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.46.3] — Unreleased
+## [1.46.4] — 2026-12-24
+
+### Fixed
+
+- **Turning off crash report sharing also covers a report already saved.** A
+  text collected while `CONNLOG_SHARE_POSTMORTEM` was on is now deleted, not
+  sent, once it is off.
+
+## [1.46.3] — 2026-12-24
 
 ### Fixed
 
@@ -24,7 +32,7 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
   counts its bans just the same without `nft`, or with firewalld off. The
   security report now says whether they reach a firewall (`blocks`).
 
-## [1.46.2] — Unreleased
+## [1.46.2] — 2026-12-23
 
 ### Changed
 
@@ -36,7 +44,7 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
 - **It uses less memory.** The agent read every process on the host once at
   startup and kept that list while it ran, though nothing used it.
 
-## [1.46.1] — Unreleased
+## [1.46.1] — 2026-12-19
 
 ### Fixed
 
@@ -72,7 +80,7 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
   they ban. It writes one file the agent sends with its report. With the
   security setting off it reads and keeps nothing.
 
-## [1.45.1] — Unreleased
+## [1.45.1] — 2026-12-19
 
 ### Fixed
 
@@ -96,7 +104,7 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/) — see
   arguments. Kernel threads are left out. Within the host's budget, after
   everything else, so a typical host sends all ten and the largest none.
 
-## [1.44.0] — Unreleased
+## [1.44.0] — Not published
 
 ### Added
 

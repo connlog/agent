@@ -262,8 +262,18 @@ pub fn run_collect(enabled: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What may be sent now. Turning the setting off also covers a text saved
+/// while it was on: that one is deleted, never sent.
+pub fn take_pending(dir: &Path, shared: bool) -> Option<(u32, String)> {
+    if !shared {
+        clear_pending(dir);
+        return None;
+    }
+    read_pending(dir)
+}
+
 /// The collected text and the boot it is about, if there is one to send.
-pub fn read_pending(dir: &Path) -> Option<(u32, String)> {
+fn read_pending(dir: &Path) -> Option<(u32, String)> {
     let mut file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
@@ -372,6 +382,15 @@ mod tests {
         );
         clear_pending(&dir);
         assert_eq!(read_pending(&dir), None);
+    }
+
+    #[test]
+    fn a_text_saved_before_sharing_was_turned_off_is_deleted_not_sent() {
+        let dir = temp_dir("off");
+        write_owned_like_dir(&dir, POSTMORTEM_FILE, b"boot:1f2e3d4c\nkernel: x\n").unwrap();
+        assert!(take_pending(&dir, true).is_some());
+        assert_eq!(take_pending(&dir, false), None);
+        assert!(!dir.join(POSTMORTEM_FILE).exists());
     }
 
     #[test]

@@ -1138,6 +1138,7 @@ fn run_agent_with_shutdown_inner(
                         &config,
                         &state_dir,
                         request,
+                        host_settings.postmortem,
                         &mut history_answers,
                     );
                 }
@@ -1838,6 +1839,7 @@ fn answer_history_request(
     config: &AgentConfig,
     state_dir: &std::path::Path,
     request: heartbeat::HistoryRequest,
+    share_postmortem: bool,
     answers: &mut HistoryAnswers,
 ) {
     if answers.last != Some(request) {
@@ -1874,7 +1876,7 @@ fn answer_history_request(
                 "Sent flight-recorder history for {}..{}: {count} records, {bytes} bytes",
                 request.since, request.until
             );
-            send_postmortem(client, state_dir);
+            send_postmortem(client, state_dir, share_postmortem);
         }
         Err(e) => warn!(
             "Flight-recorder history upload failed (attempt {}/{}): {e}",
@@ -1887,8 +1889,8 @@ fn answer_history_request(
 /// some, right after the history that explains the outage. Forgotten once
 /// the platform has answered (accepted or not); kept for the next outage
 /// only when the platform could not be reached.
-fn send_postmortem(client: &ApiClient, state_dir: &std::path::Path) {
-    let Some((_boot, text)) = features::postmortem::read_pending(state_dir) else {
+fn send_postmortem(client: &ApiClient, state_dir: &std::path::Path, shared: bool) {
+    let Some((_boot, text)) = features::postmortem::take_pending(state_dir, shared) else {
         return;
     };
     match client.upload_postmortem(text) {

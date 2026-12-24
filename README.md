@@ -1,17 +1,22 @@
 # ConnLog Agent
 
 The agent for [ConnLog](https://connlog.com), hosted monitoring that tells you why a server went
-down. One static Rust binary per host, MIT-licensed, running as its own unprivileged user.
+down. One static Rust binary per host, MIT-licensed. Its service runs as its own unprivileged user.
 
 Every heartbeat it sends CPU, memory, disk, load and uptime; once a minute, per-interface,
 per-mount and per-disk figures, temperatures, process, file-handle and TCP connection counts, ZFS
 pool and software RAID health, failed systemd units and, on Debian and Ubuntu, the package
 updates waiting and whether a reboot is required. It keeps a 92 KB flight recorder of the last 24 hours on
 the host, so after an outage ConnLog can say whether the machine crashed or lost power, rebooted
-cleanly, or stayed up while the network was down. Everything else (hostname, crash reports,
-Docker containers, watched units, network discovery, checks, integrations, remote reboot) is off
-until root on the host turns it on; see [Environment variables](#environment-variables).
-Releases are signed with Ed25519 and the agent updates itself from them.
+cleanly, or stayed up while the network was down.
+
+Two root timers read what that user may not, and leave a file for the agent: drive health, where
+smartmontools is installed, and the security report (listening ports, waiting security updates,
+SSH, firewall and login checks). Both are on by default, and so is Wake-on-LAN for the machines
+beside the host; each can be turned off. Everything else (hostname, crash reports, Docker
+containers, watched units, network discovery, checks, integrations, remote reboot) is off until
+root on the host turns it on; see [Environment variables](#environment-variables). Releases are
+signed with Ed25519 and the agent updates itself from them.
 
 > **Source:** published here from ConnLog's monorepo on each release; issues are welcome here.  
 > **Binary/service name:** `connlog-agent`  
@@ -708,7 +713,7 @@ GitHub Actions builds both Linux targets (`x86_64-musl`, `aarch64-musl`) with th
 - **Updates.** Only a release signed with the ConnLog Ed25519 key is ever installed, and only if it is newer than the running version. The running (unprivileged) agent verifies the download; the root-side `apply-staged-update` step verifies the staged bytes again with its own compiled-in key and runs the binary to confirm the version before the atomic swap. There is no way to skip verification: a build without the key refuses all updates.
 - **Privilege.** The service runs as the `connlog-agent` system user with the systemd sandbox in `src/install/linux.rs`. Root runs beside it in three places: the `ExecStopPost` hook, for what the agent cannot do itself (apply a verified update, remove itself, reboot the host); two short steps before it starts (the opt-in last words, and hashes of the machine's firmware identity); and the SMART and security timers, which read what the service account may not and leave a file in `/var/lib/connlog`. The timers open no network connection, and `systemctl mask` turns either off.
 - **What leaves the host.** What [Collected metrics](#collected-metrics) lists: the heartbeat's fields, the series, drive health where smartmontools is installed, and the security report unless `CONNLOG_SECURITY=false`. Then hardware health when a BMC is configured, the flight recorder's minutes after an outage, and what each opt-in setting says it sends.
-- **What the dashboard can do here.** Off until root turns it on: reboot, the local dashboard actions root registered, discovery and checks. Removing the agent is the one request a default install accepts. `monitor-only=on` refuses all of them, removal included ([Monitor only](#monitor-only)).
+- **What the dashboard can do here.** Off until root turns it on: reboot, the local dashboard actions root registered, discovery and checks. A default install accepts two requests: removing the agent, and sending a Wake-on-LAN packet to a machine on the host's networks (`CONNLOG_ALLOW_WAKE=false` turns that off). `monitor-only=on` refuses all of them, removal included ([Monitor only](#monitor-only)).
 - **Secrets.** The token and BMC password live in `/etc/connlog/agent.conf` (0600 root). They are redacted from logs and diagnostics and never inherited by local action processes.
 - **Reporting.** See the [ConnLog security page](https://connlog.com/security) for how to report a vulnerability.
 
